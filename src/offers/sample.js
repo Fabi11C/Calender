@@ -2,7 +2,7 @@
 // echte Quelle ausfällt und OFFERS_SOURCE=beispiel gesetzt ist.
 import { addDays } from '../recurrence.js';
 
-export function sampleOffers(today) {
+export function sampleOffers(today, retailer = 'aldi_sued') {
   const mon = addDays(today, -((new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7));
   const sat = addDays(mon, 5);
   const rows = [
@@ -19,9 +19,14 @@ export function sampleOffers(today) {
     ['Vollkorntoast 500 g', 'BEISPIEL', 1.09, null, '500 g', 2.18, 'kg', 'brood-bakkerij'],
     ['Mineralwasser 6 x 1,5 l', 'BEISPIEL', 1.74, 2.34, '9 l', 0.19, 'l', 'frisdrank'],
   ];
-  return rows.map(([name, brand, price, originalPrice, quantity, unitPrice, unit, category], i) => ({
-    id: `beispiel_${i}_${mon}`,
-    name, brand, price, originalPrice, quantity, unitPrice, unit, category,
+  // Je Markt leicht andere Preise, damit sich die Beispiele unterscheiden.
+  const factor = { aldi_sued: 1, aldi_nord: 1.03, netto_de: 0.97, denns: 1.6 }[retailer] || 1;
+  return rows.map(([name, brand, basePrice, originalPrice, quantity, unitPrice, unit, category], i) => ({
+    price: Math.round(basePrice * factor * 100) / 100,
+    id: `beispiel_${retailer}_${i}_${mon}`,
+    imageUrl: null,
+    savingsPercentage: originalPrice ? Math.round((1 - basePrice / originalPrice) * 100) : null,
+    name, brand, originalPrice: originalPrice ? Math.round(originalPrice * factor * 100) / 100 : null, quantity, unitPrice, unit, category,
     validFrom: mon, validUntil: sat, validUntilEstimated: false, productUrl: null,
   }));
 }

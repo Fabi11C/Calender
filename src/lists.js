@@ -23,7 +23,7 @@ export function createDefaultList(env, familyId) {
 }
 
 // Optionaler Haken, damit Schritt 4 (Angebote) Artikel mit Angeboten anreichern kann.
-let enrichItems = async (env, items) => items;
+let enrichItems = async (env, items, _markets) => items;
 export function setItemEnricher(fn) { enrichItems = fn; }
 
 export function registerListRoutes(router) {
@@ -74,14 +74,16 @@ export function registerListRoutes(router) {
     return json({ ok: true });
   });
 
-  router.on('GET', '/api/lists/:id/items', async (req, env, { id }) => {
+  router.on('GET', '/api/lists/:id/items', async (req, env, { id }, _ctx, url) => {
     const me = await requireMember(req, env);
     const list = await ownList(env, me, id);
     const { results } = await env.DB.prepare(
       'SELECT * FROM shopping_items WHERE list_id = ? AND family_id = ? ORDER BY checked, created_at',
     ).bind(id, me.family_id).all();
     const rev = await env.DB.prepare('SELECT rev FROM families WHERE id = ?').bind(me.family_id).first('rev');
-    const items = await enrichItems(env, results.map(itemOut));
+    // ?markets=aldi_sued,denns: Angebots-Hinweise nur für die gewählten Märkte
+    const markets = (url.searchParams.get('markets') || '').split(',').filter((m) => /^[a-z_]{2,30}$/.test(m)).slice(0, 10);
+    const items = await enrichItems(env, results.map(itemOut), markets);
     return json({ list, items, rev });
   });
 

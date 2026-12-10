@@ -1,5 +1,7 @@
 // Einkaufslisten: mehrere Listen, Artikel mit Menge, abhaken; Live-Aktualisierung alle 3 s.
 import { api, h, setTitle, openDialog, confirmDialog, showError, watchChanges, syncRev, euro, fmtDate, fill } from '../core.js';
+import { getMarkets } from '../markets.js';
+import { productImage, showDetail } from './offers.js';
 
 const LAST = 'fk:lastList';
 
@@ -15,7 +17,7 @@ export async function listsView(root, [listId]) {
     if (current) localStorage.setItem(LAST, current.id);
   }
   async function loadItems() {
-    items = current ? (await api('GET', `/api/lists/${current.id}/items`)).items : [];
+    items = current ? (await api('GET', `/api/lists/${current.id}/items?markets=${encodeURIComponent(getMarkets().join(','))}`)).items : [];
   }
 
   async function mutate(fn) {
@@ -61,10 +63,14 @@ export async function listsView(root, [listId]) {
 
   function dealInfo(it) {
     if (!it.offers?.length) return null;
-    return it.offers.map((o) => h('span', { class: 'deal' },
-      '🏷️ ', h('strong', {}, o.retailerName), ': ', o.name, o.brand ? ` (${o.brand})` : '', ' für ', h('strong', {}, euro(o.price)),
-      ` · ${o.validFrom > today() ? 'ab ' + fmtDate(o.validFrom) + ', ' : ''}${o.validUntilEstimated ? 'voraussichtlich ' : ''}bis ${fmtDate(o.validUntil)}`,
-      o.sample ? ' · BEISPIELDATEN' : ''));
+    // Tippen auf den Hinweis öffnet das Angebot (nicht den Artikel-Dialog).
+    return it.offers.map((o) => h('span', { class: 'deal', role: 'button', tabindex: 0,
+      onclick: (e) => { e.stopPropagation(); showDetail(o); },
+      onkeydown: (e) => { if (e.key === 'Enter') { e.stopPropagation(); showDetail(o); } } },
+      productImage(o, 'pimg thumb'),
+      h('span', {}, h('strong', {}, o.retailerName), ': ', o.name, o.brand ? ` (${o.brand})` : '', ' für ', h('strong', {}, euro(o.price)),
+        ` · ${o.validFrom > today() ? 'ab ' + fmtDate(o.validFrom) + ', ' : ''}${o.validUntilEstimated ? 'voraussichtlich ' : ''}bis ${fmtDate(o.validUntil)}`,
+        o.sample ? ' · BEISPIELDATEN' : '')));
   }
 
   function itemRow(it) {

@@ -1,7 +1,7 @@
 // Angebote: täglicher Abruf, Zwischenspeicher in D1, Suche und Abgleich mit Einkaufslisten.
 import { json } from '../http.js';
 import { requireMember } from '../auth.js';
-import { RETAILERS, categoryName } from './retailers.js';
+import { RETAILERS, categoryName, available } from './retailers.js';
 import { sampleOffers } from './sample.js';
 import { normalize, itemTokens, matchesItem } from './normalize.js';
 
@@ -22,6 +22,10 @@ export async function refreshOffers(env, { now = Date.now(), force = false } = {
   const sample = useSample(env);
   const results = [];
   for (const r of RETAILERS) {
+    if (!available(env, r)) {
+      results.push({ retailer: r.id, skipped: 'kostenloser Schlüssel nötig' });
+      continue;
+    }
     const src = await env.DB.prepare('SELECT * FROM offer_sources WHERE retailer = ?').bind(r.id).first();
     if (!force && src?.last_success_day === today && !!src.is_sample === sample) {
       results.push({ retailer: r.id, skipped: 'heute schon abgerufen' });
@@ -37,7 +41,7 @@ export async function refreshOffers(env, { now = Date.now(), force = false } = {
       continue;
     }
     try {
-      const offers = sample ? sampleOffers(today) : await r.fetch(env);
+      const offers = sample ? sampleOffers(today, r.id) : await r.fetch(env);
       await storeOffers(env, r.id, offers, now, today, sample);
       results.push({ retailer: r.id, stored: offers.length });
     } catch (err) {
@@ -57,12 +61,12 @@ async function storeOffers(env, retailer, offers, now, today, sample) {
   // Mehrere Zeilen pro INSERT (D1 erlaubt max. 100 Parameter pro Anweisung).
   for (let i = 0; i < rows.length; i += 5) {
     const chunk = rows.slice(i, i + 5);
-    const sql = 'INSERT INTO offers (id, retailer, name, brand, price, original_price, quantity, unit_price, unit, valid_from, valid_until, valid_until_estimated, category, product_url, search, is_sample, fetched_at) VALUES '
-      + chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+    const sql = 'INSERT INTO offers (id, retailer, name, brand, price, original_price, quantity, unit_price, unit, valid_from, valid_until, valid_until_estimated, category, product_url, search, is_sample, fetched_at, image_url, savings_percentage) VALUES '
+      + chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
     const params = chunk.flatMap((o) => [
       `${retailer}:${o.id}`, retailer, o.name, o.brand, o.price, o.originalPrice, o.quantity, o.unitPrice, o.unit,
       o.validFrom, o.validUntil, o.validUntilEstimated ? 1 : 0, o.category, o.productUrl,
-      normalize(`${o.name} ${o.brand || ''}`), sample ? 1 : 0, now,
+      normalize(`${o.name} ${o.brand || ''}`), sample ? 1 : 0, now, o.imageUrl || null, o.savingsPercentage ?? null,
     ]);
     stmts.push(env.DB.prepare(sql).bind(...params));
   }
@@ -81,6 +85,9 @@ function offerOut(o, today) {
     validFrom: o.valid_from, validUntil: o.valid_until, validUntilEstimated: !!o.valid_until_estimated,
     active: !o.valid_from || o.valid_from <= today,
     category: o.category, categoryName: categoryName(o.category), productUrl: o.product_url,
+    imageUrl: o.image_url || null,
+    savingsPercentage: o.savings_percentage
+      ?? (o.original_price > o.price ? Math.round((1 - o.price / o.original_price) * 100) : null),
     sample: !!o.is_sample,
   };
 }
@@ -108,10 +115,12 @@ async function cachedOffers(env) {
 }
 
 // Ergänzt offene Einkaufsartikel um passende Angebote (max. 3 je Artikel).
-export async function enrichItemsWithOffers(env, items) {
+// markets: Liste der Märkte, die die Person ausgewählt hat (leer = alle).
+export async function enrichItemsWithOffers(env, items, markets = []) {
   const open = items.filter((i) => !i.checked);
   if (!open.length) return items;
-  const offers = await cachedOffers(env);
+  const all = await cachedOffers(env);
+  const offers = markets.length ? all.filter((o) => markets.includes(o.retailer)) : all;
   if (!offers.length) return items;
   for (const item of open) {
     const tokens = itemTokens(item.name);
@@ -129,8 +138,10 @@ async function sourcesStatus(env, now = Date.now()) {
   return RETAILERS.map((r) => {
     const s = results.find((x) => x.retailer === r.id) || {};
     return {
-      id: r.id, name: r.name,
+      id: r.id, name: r.name, note: r.note || null,
       attribution: r.attribution,
+      available: available(env, r),
+      needsKey: !available(env, r),
       lastUpdate: s.last_success_at || null,
       fresh: !!s.last_success_at && (s.is_sample === 1 || now - s.last_success_at < MAX_AGE),
       sample: s.is_sample === 1,
@@ -148,9 +159,10 @@ export function registerOfferRoutes(router) {
     const category = url.searchParams.get('category') || '';
     const retailer = url.searchParams.get('retailer') || '';
     let offers = await currentOffers(env);
+    if (retailer) offers = offers.filter((o) => o.retailer === retailer);
+    // Kategorien des gewählten Markts (vor Kategorie- und Suchfilter)
     const categories = [...new Map(offers.map((o) => [o.category, o.categoryName])).entries()]
       .map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    if (retailer) offers = offers.filter((o) => o.retailer === retailer);
     if (category) offers = offers.filter((o) => o.category === category);
     if (q) {
       const words = q.split(' ').filter(Boolean);

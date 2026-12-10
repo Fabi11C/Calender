@@ -5,7 +5,7 @@ Eine Web-App für Familien, auf Deutsch und fürs Handy gemacht. Sie lässt sich
 - **Konten und Familien:** Man registriert sich mit E-Mail und Passwort und legt einen Benutzernamen und eine Farbe fest. Benutzername und Farbe sehen alle in der Familie, die E-Mail-Adresse sieht nur man selbst. Eine Familie anlegen und andere per Einladungslink dazuholen. Nur Mitglieder sehen die Daten ihrer Familie.
 - **Kalender:** Monats- und Listenansicht. Termine ganztägig oder mit Uhrzeit, Personen zuordnen und wiederholen (täglich, wöchentlich, alle 2 Wochen, monatlich, jährlich). Einzelne Termine einer Serie lassen sich ändern oder löschen.
 - **Einkaufslisten:** Mehrere Listen, Artikel mit Menge, abhaken. Änderungen erscheinen nach höchstens etwa 3 Sekunden auf allen Geräten.
-- **Angebote:** Aktuelle Aldi-Süd-Angebote mit Preis und Gültigkeit, durchsuchbar. Steht ein Artikel deiner Einkaufsliste im Angebot, zeigt die Liste das direkt an.
+- **Angebote:** Markt wählen (Aldi Süd, Aldi Nord, Netto (Scottie), denn's Biomarkt). Die Angebote erscheinen als Karten mit Produktbild, Preis, Rabatt und Gültigkeit, durchsuchbar und nach Kategorien gefiltert, mit Detailansicht und einem 🛒-Knopf für die Einkaufsliste. Steht ein Artikel der Einkaufsliste in einem der gewählten Märkte im Angebot, zeigt die Liste das direkt an, mit Bild.
 
 Wie du die App online stellst, steht in **[ANLEITUNG.md](ANLEITUNG.md)**.
 
@@ -53,6 +53,8 @@ Jede Datenbankabfrage ist an die Familie der angemeldeten Person gebunden. Die T
 
 Geprüft am 10.12.2026: **PrijsProfeet** ([API-Seite](https://www.prijsprofeet.de/api), [API-Bedingungen](https://www.prijsprofeet.de/api-bedingungen)).
 
+- **Märkte:** Aldi Süd geht ohne Schlüssel. Aldi Nord, Netto (Scottie, die Salling-Kette) und denn's Biomarkt liefert PrijsProfeet nur mit dem kostenlosen Schlüssel. Ohne Schlüssel zeigt die App für diese Märkte einen Hinweis. Lidl, Kaufland, Penny und Norma bietet die Schnittstelle nicht an.
+- **Produktbilder:** Die Bilder liegen bei den Märkten selbst. Die App speichert nur den Link, wie es die Bedingungen von PrijsProfeet vorsehen. Das Handy lädt sie direkt vom Bildserver des Markts, ohne Referrer. Fehlt ein Bild, erscheint ein Symbol der Kategorie.
 - **Aldi Süd ist abgedeckt.** Beim Test kamen 181 aktuelle und kommende Angebote mit Name, Marke, Preis, Grundpreis, Gültigkeit und Kategorie. Die Daten werden jede Nacht aktualisiert.
 - **Regionalität:** Die Preise stammen von einem Referenzmarkt. Bei Aldi Süd sind die Aktionspreise bundesweit in der Regel gleich, also auch in Bad Kissingen. Bitte trotzdem im Markt prüfen.
 - **Nutzung:** Erlaubt, auch ohne Schlüssel: 30–120 Anfragen pro Minute und IP. Mit einem kostenlosen Schlüssel sind es 150 pro Minute und Schlüssel. Die App braucht 2 Anfragen pro Tag.

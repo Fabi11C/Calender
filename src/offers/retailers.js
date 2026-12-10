@@ -7,9 +7,18 @@ import { fetchPrijsProfeet } from './prijsprofeet.js';
 
 export const PRIJSPROFEET = { label: 'PrijsProfeet', url: 'https://www.prijsprofeet.de' };
 
+// needsKey: Diese Märkte liefert PrijsProfeet nur mit kostenlosem Schlüssel (Secret PRIJSPROFEET_API_KEY).
+const pp = (id, name, needsKey, note) => ({ id, name, needsKey, note, fetch: (env) => fetchPrijsProfeet(env, id), attribution: PRIJSPROFEET });
+
 export const RETAILERS = [
-  { id: 'aldi_sued', name: 'Aldi Süd', fetch: (env) => fetchPrijsProfeet(env, 'aldi_sued'), attribution: PRIJSPROFEET },
+  pp('aldi_sued', 'Aldi Süd', false),
+  pp('aldi_nord', 'Aldi Nord', true, 'Nur im Norden und Westen Deutschlands.'),
+  pp('netto_de', 'Netto (Scottie)', true, 'Die Netto-Kette von Salling, vor allem im Nordosten, nicht Netto Marken-Discount.'),
+  pp('denns', "denn's Biomarkt", true),
 ];
+
+export const hasKey = (env) => !!env.PRIJSPROFEET_API_KEY;
+export const available = (env, r) => !r.needsKey || hasKey(env) || env.OFFERS_SOURCE === 'beispiel';
 
 export const CATEGORIES = {
   'zuivel-eieren': 'Milchprodukte & Eier',

@@ -52,6 +52,8 @@ Die App läuft danach unter **https://calender.fcerny.dev**. Cloudflare legt den
 
 ## Schritt 5 (empfohlen): Kostenloser Schlüssel für die Angebote
 
+Mit dem Schlüssel kannst du in der App unter **Angebote → ⚙︎ Märkte** außer Aldi Süd auch **Aldi Nord**, **Netto (Scottie)** und **denn's Biomarkt** wählen. Ohne Schlüssel gibt es nur Aldi Süd. Neue Märkte erscheinen nach dem nächsten täglichen Abruf, spätestens am nächsten Morgen.
+
 Die Angebote funktionieren auch ohne Schlüssel. Ohne Schlüssel teilt sich deine App die Abruf-Grenze aber mit anderen Cloudflare-Nutzern, die zufällig dieselbe IP-Adresse haben. Mit einem kostenlosen Schlüssel läuft das zuverlässiger:
 
 1. Auf <https://www.prijsprofeet.de/api> unten bei „Kostenlosen Key holen“ deine E-Mail-Adresse eintragen. Damit akzeptierst du die API-Bedingungen.

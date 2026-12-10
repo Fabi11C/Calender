@@ -14,6 +14,7 @@ export async function fetchPrijsProfeet(env, retailerId) {
   for (let page = 1; page <= MAX_PAGES; page++) {
     const url = `${base}/products?retailer=${encodeURIComponent(retailerId)}&page_size=${PAGE_SIZE}&page=${page}`;
     const res = await fetch(url, { headers });
+    if (res.status === 401) throw new Error('Für diesen Markt ist ein kostenloser PrijsProfeet-Schlüssel nötig');
     if (!res.ok) throw new Error(`PrijsProfeet antwortet mit HTTP ${res.status}`);
     const data = await res.json();
     if (!Array.isArray(data.products)) throw new Error('Unerwartetes Antwortformat');
@@ -34,5 +35,8 @@ export async function fetchPrijsProfeet(env, retailerId) {
     validUntilEstimated: !!p.valid_until_estimated,
     category: p.unified_category || null,
     productUrl: typeof p.product_url === 'string' && p.product_url.startsWith('https://') ? p.product_url : null,
+    // Produktfotos liegen bei der Kette selbst; wir speichern nur den Link (Bedingungen von PrijsProfeet).
+    imageUrl: typeof p.image_url === 'string' && p.image_url.startsWith('https://') ? p.image_url.slice(0, 500) : null,
+    savingsPercentage: typeof p.savings_percentage === 'number' && p.savings_percentage > 0 && p.savings_percentage < 100 ? p.savings_percentage : null,
   })).filter((o) => o.name && o.price !== null);
 }

@@ -76,7 +76,7 @@ export function openDialog(title, content, { submitLabel = 'Speichern', onSubmit
     content,
     h('div', { class: 'dialog-actions' },
       ...extraButtons,
-      h('button', { type: 'button', onclick: () => dlg.close() }, 'Abbrechen'),
+      h('button', { type: 'button', onclick: () => dlg.close() }, onSubmit ? 'Abbrechen' : 'Schließen'),
       onSubmit ? h('button', { type: 'submit', class: 'primary' }, submitLabel) : null,
     ),
   );

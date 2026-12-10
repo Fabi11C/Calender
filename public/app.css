@@ -219,3 +219,31 @@ input[type="search"] { -webkit-appearance: none; }
   background: var(--bg); user-select: all; word-break: break-all;
 }
 .hero h1 { font-size: clamp(1.5rem, 7.5vw, 2rem); overflow-wrap: anywhere; hyphens: auto; }
+
+/* Angebote: Karten mit Produktbild */
+.section-title { font-size: 1rem; margin: 14px 2px 8px; }
+.offer-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.ocard { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.ocard-main {
+  display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: 100%; height: 100%;
+  border: 0; border-radius: 0; padding: 0 10px 12px; text-align: left; background: transparent; min-height: 0;
+}
+.ocard-img { position: relative; margin: 0 -10px 6px; background: #fff; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; }
+.pimg { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pimg.placeholder { display: flex; align-items: center; justify-content: center; font-size: 3rem; background: var(--bg); }
+.pimg.large { max-height: 280px; aspect-ratio: 1 / 1; background: #fff; border-radius: 12px; }
+.pimg.large.placeholder { font-size: 5rem; }
+.pimg.thumb { width: 40px; height: 40px; flex: none; border-radius: 6px; background: #fff; font-size: 1.4rem; }
+.badge-sale { position: absolute; top: 8px; left: 8px; background: #d92d20; color: #fff; font-weight: 700; font-size: .8rem; padding: 2px 7px; border-radius: 99px; }
+.offer-detail .badge-sale { position: static; }
+.badge-soon { position: absolute; bottom: 8px; left: 8px; background: rgba(28,35,48,.85); color: #fff; font-size: .75rem; padding: 2px 7px; border-radius: 99px; }
+.prices { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.prices .price { font-weight: 800; font-size: 1.2rem; }
+.prices .old { text-decoration: line-through; color: var(--muted); font-size: .85rem; }
+.ocard-name { font-weight: 600; font-size: .95rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ocard-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ocard-add { position: absolute; top: 6px; right: 6px; background: var(--card); border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.markets button[aria-pressed="true"] { font-weight: 700; }
+.chip-settings { color: var(--muted); }
+.market-choice { align-items: flex-start; padding: 6px 0; }
+.deal { display: flex; gap: 8px; align-items: center; }

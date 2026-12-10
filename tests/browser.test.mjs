@@ -3,22 +3,59 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { startWorker } from './helpers.mjs';
+import { startWorker, startMockServer } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 const SHOTS = new URL('../.test-state/screenshots/', import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
 
-let w, browser, phoneA, phoneB, a, b;
+let w, mock, browser, phoneA, phoneB, a, b;
+
+const day = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date(Date.now() + n * 86400000));
+const P = (retailer, i, name, brand, price, extra = {}) => ({
+  product_id: `${retailer}_${i}`, name, brand, price, original_price: null, quantity: extra.quantity || '1 Stück',
+  unit_price: null, unit: null, product_url: `https://www.example.org/${retailer}/${i}`,
+  image_url: `https://bilder.example/${retailer}/${i}.svg`, retailer, unified_category: extra.cat || 'overig',
+  valid_from: extra.from || day(-1), valid_until: day(3), valid_until_estimated: true, ...extra.raw,
+});
+const MOCK_OFFERS = {
+  aldi_sued: [
+    P('aldi_sued', 1, 'Meersalzbutter 250 g', 'PRESIDENT', 2.49, { cat: 'zuivel-eieren', quantity: '250 g', raw: { original_price: 2.99 } }),
+    P('aldi_sued', 2, 'Gemahlener Kaffee 1 kg', 'MOREEN', 9.99, { cat: 'koffie-thee', quantity: '1 kg' }),
+    P('aldi_sued', 3, 'Räucherlachs 300 g', 'GOLDEN SEAFOOD', 5.99, { cat: 'vis', quantity: '300 g' }),
+    P('aldi_sued', 4, 'Bergbauern-Käse 250 g', 'MILSANI', 2.49, { cat: 'kaas', quantity: '250 g', raw: { image_url: null } }),
+    P('aldi_sued', 5, 'Glühwein 1 l', 'CASTELLORE', 1.99, { cat: 'wijn', quantity: '1 l', from: day(4) }),
+  ],
+  aldi_nord: [P('aldi_nord', 1, 'Nordsee-Krabben 100 g', 'ALMARE', 2.99, { cat: 'vis' })],
+  netto_de: [P('netto_de', 1, 'Vollmilch 1 l', 'GUT & GÜNSTIG', 0.99, { cat: 'zuivel-eieren' })],
+  denns: [P('denns', 1, 'Bio-Süßrahmbutter 250 g', "DENN'S BIO", 3.29, { cat: 'zuivel-eieren', raw: { savings_percentage: 15 } })],
+};
+// Testbilder statt der echten Bildserver der Märkte
+const COLORS = ['#f4d35e', '#ee964b', '#0d3b66', '#83c5be', '#e5989b'];
+async function fakeImages(ctx) {
+  await ctx.route('https://bilder.example/**', (route) => {
+    const n = Number(route.request().url().match(/(\d+)\.svg$/)?.[1] || 0);
+    route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/><circle cx="50" cy="50" r="38" fill="${COLORS[n % 5]}"/><text x="50" y="58" font-size="22" text-anchor="middle" fill="#fff" font-family="sans-serif">Bild ${n}</text></svg>` });
+  });
+}
 const errors = [];
 
 before(async () => {
-  w = await startWorker({ vars: { OFFERS_SOURCE: 'beispiel', MAIL_FROM: 'kalender@example.org' } }); // Netz-unabhängig: Beispieldaten
+  // Angebote kommen von einem nachgebauten PrijsProfeet-Server (netzunabhängig, mit Schlüssel → alle Märkte).
+  mock = await startMockServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const list = MOCK_OFFERS[url.searchParams.get('retailer')] || [];
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ total: list.length, page: 1, page_size: 100, products: list }));
+  });
+  w = await startWorker({ vars: { OFFERS_API_BASE: mock.url + '/api/v1', PRIJSPROFEET_API_KEY: 'pp_test', MAIL_FROM: 'kalender@example.org' } });
   browser = await chromium.launch();
   const opts = { ...devices['Pixel 7'], locale: 'de-DE', timezoneId: 'Europe/Berlin' };
   phoneA = await browser.newContext(opts);
   phoneB = await browser.newContext(opts);
+  await fakeImages(phoneA);
+  await fakeImages(phoneB);
   a = await phoneA.newPage();
   b = await phoneB.newPage();
   for (const p of [a, b]) {
@@ -26,7 +63,7 @@ before(async () => {
     p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   }
 });
-after(async () => { await browser?.close(); w?.stop(); });
+after(async () => { await browser?.close(); w?.stop(); mock?.close(); });
 
 test('Konto anlegen, Familie gründen, Mitglied per Link einladen', async () => {
   await a.goto(w.base + '/');
@@ -92,7 +129,7 @@ test('Passwort vergessen: Link von der Ersteller:in', async () => {
   await a.getByRole('button', { name: 'Passwort-Link für Lena' }).click();
   const url = await a.locator('dialog input').inputValue();
   assert.match(url, /#\/passwort\//);
-  await a.getByRole('button', { name: 'Abbrechen' }).click();
+  await a.getByRole('button', { name: 'Schließen' }).click();
   await b.goto(url);
   await b.getByLabel(/^Passwort \(/).fill('lenas-neues-pw');
   await b.getByLabel('Passwort wiederholen').fill('lenas-neues-pw');
@@ -260,24 +297,51 @@ test('Kalender: Termin anlegen, Serie, Listenansicht, Einzeltermin löschen', as
   assert.deepEqual(errors, []);
 });
 
-test('Angebote: Suche, Kennzeichnung, Hinweis in der Einkaufsliste', async () => {
+test('Angebote: Markt wählen, Karten mit Bildern, Detail, Hinweis in der Einkaufsliste', async () => {
   await a.goto(w.base + '/#/angebote');
-  await a.getByText('BEISPIELDATEN:').waitFor();
-  await a.getByText('Angebote über').waitFor();
-  assert.equal(await a.getByRole('link', { name: 'PrijsProfeet' }).getAttribute('href'), 'https://www.prijsprofeet.de');
+  await a.getByRole('tab', { name: 'Aldi Süd' }).waitFor();
+  assert.equal(await a.getByRole('tab', { name: 'Aldi Süd' }).getAttribute('aria-pressed'), 'true');
+  await a.locator('.ocard', { hasText: 'Meersalzbutter' }).waitFor();
+  // Bilder laden; fehlendes Bild → Symbol der Kategorie
+  await a.waitForFunction(() => [...document.querySelectorAll('.ocard img.pimg')].filter((i) => i.complete && i.naturalWidth > 0).length >= 4);
+  assert.equal(await a.locator('.ocard', { hasText: 'Bergbauern-Käse' }).locator('.pimg.placeholder').innerText(), '🧀');
+  assert.match(await a.locator('.ocard', { hasText: 'Meersalzbutter' }).innerText(), /−17 %/);
+  await a.getByRole('heading', { name: 'Demnächst (1)' }).waitFor();
+  assert.equal(await a.getByRole('link', { name: 'PrijsProfeet' }).first().getAttribute('href'), 'https://www.prijsprofeet.de');
   await a.screenshot({ path: SHOTS + '4-angebote.png' });
+
+  // Märkte auswählen: denn's dazunehmen
+  await a.getByRole('button', { name: 'Märkte auswählen' }).click();
+  await a.locator('dialog label', { hasText: "denn's Biomarkt" }).click();
+  await a.screenshot({ path: SHOTS + '4-maerkte.png' });
+  await a.getByRole('button', { name: 'Übernehmen' }).click();
+  await a.getByRole('tab', { name: "denn's Biomarkt" }).click();
+  await a.locator('.ocard', { hasText: 'Bio-Süßrahmbutter' }).waitFor();
+  assert.equal(await a.locator('.ocard').count(), 1);
+
+  // Zurück zu Aldi Süd, suchen, Detail öffnen, auf die Liste setzen
+  await a.getByRole('tab', { name: 'Aldi Süd' }).click();
   await a.getByLabel('Angebote durchsuchen').fill('kaffee');
-  await a.waitForFunction(() => document.querySelectorAll('.offer').length === 1);
-  await a.getByRole('button', { name: /Röstkaffee.*Einkaufsliste/ }).click();
+  await a.waitForFunction(() => document.querySelectorAll('.ocard').length === 1);
+  await a.locator('.ocard-main', { hasText: 'Gemahlener Kaffee' }).click();
+  await a.locator('dialog img.pimg.large').waitFor();
+  await a.screenshot({ path: SHOTS + '4-detail.png' });
+  await a.getByRole('button', { name: '🛒 Auf die Einkaufsliste' }).click();
   await a.getByText(/Auf „Einkaufsliste“ gesetzt/).waitFor();
 
-  // In der Einkaufsliste: „Butter“ (aus dem früheren Test) zeigt das Angebot an.
+  // Einkaufsliste: „Butter“ zeigt Angebote der gewählten Märkte mit Bild
   await a.goto(w.base + '/#/einkauf');
-  await a.locator('.deal', { hasText: 'Markenbutter' }).waitFor();
-  await a.locator('.deal', { hasText: 'Röstkaffee' }).waitFor();
-  assert.match(await a.locator('.deal', { hasText: 'Markenbutter' }).innerText(), /Aldi Süd.*1,79\s€.*BEISPIELDATEN/s);
-  await a.getByText('Angebote über').waitFor();
+  await a.locator('.deal', { hasText: 'Meersalzbutter' }).waitFor();
+  await a.locator('.deal', { hasText: 'Bio-Süßrahmbutter' }).waitFor();
+  assert.equal(await a.locator('.deal', { hasText: 'Nordsee' }).count(), 0, 'Aldi Nord ist nicht gewählt');
+  assert.match(await a.locator('.deal', { hasText: 'Meersalzbutter' }).innerText(), /Aldi Süd.*2,49\s€/s);
+  await a.locator('.deal', { hasText: 'Gemahlener Kaffee' }).waitFor();
+  assert.ok(await a.locator('.deal img.thumb').count() >= 2);
   await a.screenshot({ path: SHOTS + '4-einkauf-angebot.png' });
+  // Tippen auf den Hinweis öffnet das Angebot
+  await a.locator('.deal', { hasText: 'Meersalzbutter' }).click();
+  await a.locator('dialog', { hasText: 'Beim Händler ansehen' }).waitFor();
+  await a.getByRole('button', { name: 'Schließen' }).click();
   assert.deepEqual(errors, []);
 });
 
