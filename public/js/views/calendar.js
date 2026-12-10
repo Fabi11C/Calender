@@ -2,6 +2,13 @@
 import { api, h, state, setTitle, openDialog, closeDialog, showError, watchChanges, syncRev, ymd, parseYmd, fill } from '../core.js';
 
 const MODE = 'fk:calMode';
+const EXTRAS = 'fk:calExtras';
+
+// Welche Zusatzinfos der Kalender zeigt (pro Gerät).
+function extrasSettings() {
+  try { return { holiday: true, special: true, school: true, ...JSON.parse(localStorage.getItem(EXTRAS) || '{}') }; } catch { return { holiday: true, special: true, school: true }; }
+}
+const shortDate = (s) => parseYmd(s).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
 const NO_COLOR = '#8a94a6';
 const REPEATS = [
   ['', 'Keine'],
@@ -43,6 +50,8 @@ export async function calendarView(root) {
   let listDays = 60;
   let filter = null; // Mitglied-ID oder null für alle
   let events = [];
+  let extras = { holidays: [], schoolHolidays: [], schoolHolidaysSource: null };
+  let show = extrasSettings();
   let range = null;
 
   function currentRange() {
@@ -55,9 +64,61 @@ export async function calendarView(root) {
     return { from: today, to: addDays(today, listDays - 1) };
   }
 
+  // Nur das Ergebnis der neuesten Anfrage zählt: Eine langsamere ältere Anfrage
+  // (z. B. die Live-Aktualisierung) darf eine neuere (z. B. Wechsel zur Liste) nicht überschreiben.
+  let loadSeq = 0;
   async function load() {
-    range = currentRange();
-    events = (await api('GET', `/api/events?from=${range.from}&to=${range.to}`)).events;
+    const my = ++loadSeq;
+    const r = currentRange();
+    const [ev, ex] = await Promise.all([
+      api('GET', `/api/events?from=${r.from}&to=${r.to}`),
+      api('GET', `/api/calendar-extras?from=${r.from}&to=${r.to}`).catch(() => null),
+    ]);
+    if (my !== loadSeq) return false;
+    range = r;
+    events = ev.events;
+    if (ex) extras = ex;
+    return true;
+  }
+
+  // Feiertage, besondere Tage und Schulferien eines Tages (je nach Einstellung)
+  function extrasOn(day) {
+    return {
+      days: extras.holidays.filter((x) => x.date === day && ((x.type === 'holiday' && show.holiday) || (x.type === 'special' && show.special))),
+      school: show.school ? extras.schoolHolidays.find((x) => x.start <= day && x.end >= day) : null,
+    };
+  }
+
+  function extraLines(day, { schoolAlways = true } = {}) {
+    const { days, school } = extrasOn(day);
+    return [
+      ...days.map((x) => h('div', { class: 'xtra ' + x.type },
+        x.type === 'holiday' ? '🎉 ' : '⭐ ', h('strong', {}, x.name), x.type === 'holiday' ? ' · Feiertag' : '',
+        x.note ? h('div', { class: 'small muted' }, x.note) : null)),
+      school && (schoolAlways || school.start === day || day === range.from)
+        ? h('div', { class: 'xtra school' }, '🏫 ', h('strong', {}, school.name), ` · ${shortDate(school.start)}–${shortDate(school.end)}`)
+        : null,
+    ].filter(Boolean);
+  }
+
+  function chooseExtras() {
+    const box = (key, label, hint) => h('label', { class: 'inline-check market-choice' },
+      h('input', { type: 'checkbox', name: key, checked: !!show[key] }),
+      h('span', {}, label, hint ? h('div', { class: 'small muted' }, hint) : null));
+    const src = extras.schoolHolidaysSource;
+    openDialog('Im Kalender anzeigen', h('div', { class: 'stack' },
+      box('holiday', '🎉 Gesetzliche Feiertage (Bayern)', 'Mariä Himmelfahrt gilt nur in Gemeinden mit überwiegend katholischer Bevölkerung.'),
+      box('school', '🏫 Schulferien (Bayern)', src?.error ? `Gerade nicht abrufbar: ${src.error}` : null),
+      box('special', '⭐ Besondere Tage', 'Muttertag, Fasching, Ostersonntag, Advent, Nikolaus, Heiligabend, Silvester, Zeitumstellung …'),
+      h('p', { class: 'source' }, 'Schulferien: ', h('a', { href: 'https://www.openholidaysapi.org', target: '_blank', rel: 'noopener' }, 'OpenHolidays API'),
+        ' (Lizenz ODbL). Feiertage werden in der App berechnet. Die Einstellung gilt für dieses Gerät.')), {
+      submitLabel: 'Übernehmen',
+      onSubmit: (fd) => {
+        show = { holiday: fd.has('holiday'), special: fd.has('special'), school: fd.has('school') };
+        localStorage.setItem(EXTRAS, JSON.stringify(show));
+        render();
+      },
+    });
   }
 
   const visible = () => filter ? events.filter((e) => e.memberIds.includes(filter) || e.memberIds.length === 0) : events;
@@ -84,13 +145,21 @@ export async function calendarView(root) {
     for (let i = 0; i < 42; i++) {
       const day = addDays(range.from, i);
       const evs = eventsOn(day);
-      const cls = ['day', parseYmd(day).getMonth() !== month && 'other', day === today && 'today', day === selected && 'selected'].filter(Boolean).join(' ');
-      const label = parseYmd(day).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + (evs.length ? `, ${evs.length} Termin${evs.length > 1 ? 'e' : ''}` : '');
+      const { days: xdays, school } = extrasOn(day);
+      const isHoliday = xdays.some((x) => x.type === 'holiday');
+      const cls = ['day', parseYmd(day).getMonth() !== month && 'other', day === today && 'today', day === selected && 'selected',
+        isHoliday && 'holiday', school && 'school'].filter(Boolean).join(' ');
+      const label = parseYmd(day).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
+        + xdays.map((x) => `, ${x.name}`).join('') + (school ? `, ${school.name}` : '')
+        + (evs.length ? `, ${evs.length} Termin${evs.length > 1 ? 'e' : ''}` : '');
+      const labels = xdays.map((x) => h('span', { class: 'ev ' + (x.type === 'holiday' ? 'hol' : 'spec') }, x.name));
+      const room = Math.max(0, 3 - labels.length);
       grid.append(h('button', { class: cls, type: 'button', 'aria-label': label, onclick: () => { selected = day; render(); } },
         h('span', { class: 'num' }, parseYmd(day).getDate()),
         h('span', { class: 'evs' },
-          evs.slice(0, 3).map((e) => h('span', { class: 'ev', style: { background: colorsOf(e)[0] } }, e.allDay ? e.title : `${e.startTime} ${e.title}`)),
-          evs.length > 3 ? h('span', { class: 'more' }, `+${evs.length - 3}`) : null)));
+          labels.slice(0, 3),
+          evs.slice(0, room).map((e) => h('span', { class: 'ev', style: { background: colorsOf(e)[0] } }, e.allDay ? e.title : `${e.startTime} ${e.title}`)),
+          evs.length > room ? h('span', { class: 'more' }, `+${evs.length - room}`) : null)));
     }
     const dayEvents = eventsOn(selected);
     return [
@@ -101,7 +170,10 @@ export async function calendarView(root) {
       grid,
       h('div', { class: 'agenda' },
         h('h3', { class: selected === today ? 'today' : '' }, dayHeading(selected)),
+        extraLines(selected),
         dayEvents.length ? dayEvents.map((e) => eventCard(e, selected)) : h('p', { class: 'muted small' }, 'Keine Termine.')),
+      show.school && extras.schoolHolidays.length ? h('p', { class: 'source' }, 'Schulferien: ',
+        h('a', { href: 'https://www.openholidaysapi.org', target: '_blank', rel: 'noopener' }, 'OpenHolidays API'), ' (ODbL)') : null,
     ];
   }
 
@@ -114,10 +186,15 @@ export async function calendarView(root) {
       if (!groups.has(day)) groups.set(day, []);
       groups.get(day).push(e);
     }
-    const days = [...groups.keys()].sort();
+    // Tage mit Feiertagen, besonderen Tagen oder Ferienbeginn auch ohne Termine zeigen.
+    const xdays = new Set();
+    for (const x of extras.holidays) if (x.date >= range.from && x.date <= range.to) xdays.add(x.date);
+    for (const x of extras.schoolHolidays) xdays.add(x.start < range.from ? range.from : x.start);
+    const days = [...new Set([...groups.keys(), ...[...xdays].filter((d) => d <= range.to && extraLines(d, { schoolAlways: false }).length)])].sort();
     return [
       h('div', { class: 'agenda' },
-        days.length ? days.map((d) => [h('h3', { class: d === today ? 'today' : '' }, dayHeading(d)), groups.get(d).map((e) => eventCard(e, d))])
+        days.length ? days.map((d) => [h('h3', { class: d === today ? 'today' : '' }, dayHeading(d)),
+          extraLines(d, { schoolAlways: false }), (groups.get(d) || []).map((e) => eventCard(e, d))])
           : h('p', { class: 'empty' }, `Keine Termine in den nächsten ${listDays} Tagen.`)),
       listDays < 360 ? h('button', { class: 'full', onclick: async () => { listDays += 60; await reload(); } }, 'Weitere Termine anzeigen') : null,
     ];
@@ -130,9 +207,11 @@ export async function calendarView(root) {
   }
 
   function render() {
-    setTitle('Kalender', [h('button', { class: 'ghost small', onclick: async () => {
-      cursor = parseYmd(today.slice(0, 8) + '01'); selected = today; await reload();
-    } }, 'Heute')]);
+    setTitle('Kalender', [
+      h('button', { class: 'ghost small', onclick: async () => {
+        cursor = parseYmd(today.slice(0, 8) + '01'); selected = today; await reload();
+      } }, 'Heute'),
+      h('button', { class: 'icon ghost', 'aria-label': 'Feiertage und Ferien einstellen', onclick: chooseExtras }, '⚙︎')]);
     const seg = h('div', { class: 'seg', role: 'tablist' },
       [['monat', 'Monat'], ['liste', 'Liste']].map(([k, l]) => h('button', { 'aria-pressed': String(mode === k), onclick: async () => {
         mode = k; localStorage.setItem(MODE, k); await reload();
@@ -146,8 +225,7 @@ export async function calendarView(root) {
   }
 
   async function reload() {
-    await load();
-    render();
+    if (await load()) render();
   }
 
   // ---------- Termin-Dialog ----------

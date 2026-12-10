@@ -35,6 +35,8 @@
     // Leer = kein E-Mail-Versand (Standard: Passwort-Zurücksetzen mit Wiederherstellungscode).
     // Zum Einschalten z. B. "calender@fcerny.dev" eintragen, vorher: npx wrangler email sending enable fcerny.dev
     "MAIL_FROM": "",
+    // Bundesland für Schulferien (OpenHolidays-Code), Feiertage sind für Bayern berechnet
+    "HOLIDAY_REGION": "DE-BY",
     // Adresse der App für Links in E-Mails
     "APP_URL": "https://calender.fcerny.dev"
     // Optional als Secret (nicht hier eintragen!): PRIJSPROFEET_API_KEY

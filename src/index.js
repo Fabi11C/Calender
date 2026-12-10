@@ -6,12 +6,14 @@ import { registerListRoutes } from './lists.js';
 import { registerEventRoutes } from './events.js';
 import { registerOfferRoutes, enrichItemsWithOffers, scheduledRefresh } from './offers/index.js';
 import { setItemEnricher } from './lists.js';
+import { registerExtrasRoutes, refreshSchoolHolidays } from './schoolholidays.js';
 
 const router = new Router();
 registerFamilyRoutes(router);
 registerListRoutes(router);
 registerEventRoutes(router);
 registerOfferRoutes(router);
+registerExtrasRoutes(router);
 setItemEnricher(enrichItemsWithOffers);
 
 async function handleApi(request, env, ctx) {
@@ -37,6 +39,6 @@ export default {
   },
   // Cron-Trigger: einmal täglich Angebote abrufen (siehe wrangler.jsonc).
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(scheduledRefresh(env));
+    ctx.waitUntil(Promise.all([scheduledRefresh(env), refreshSchoolHolidays(env)]));
   },
 };

@@ -45,11 +45,15 @@ before(async () => {
   // Angebote kommen von einem nachgebauten PrijsProfeet-Server (netzunabhängig, mit Schlüssel → alle Märkte).
   mock = await startMockServer((req, res) => {
     const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/SchoolHolidays') { // OpenHolidays (echte Daten Bayern 2026/27)
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(readFileSync(new URL('./fixtures/schulferien-by-2026-2027.json', import.meta.url)));
+    }
     const list = MOCK_OFFERS[url.searchParams.get('retailer')] || [];
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ total: list.length, page: 1, page_size: 100, products: list }));
   });
-  w = await startWorker({ vars: { OFFERS_API_BASE: mock.url + '/api/v1', PRIJSPROFEET_API_KEY: 'pp_test', MAIL_FROM: 'kalender@example.org' } });
+  w = await startWorker({ vars: { OFFERS_API_BASE: mock.url + '/api/v1', PRIJSPROFEET_API_KEY: 'pp_test', MAIL_FROM: 'kalender@example.org', SCHOOL_HOLIDAYS_API: mock.url } });
   browser = await chromium.launch();
   const opts = { ...devices['Pixel 7'], locale: 'de-DE', timezoneId: 'Europe/Berlin' };
   phoneA = await browser.newContext(opts);
@@ -310,7 +314,8 @@ test('Kalender: Termin anlegen, Serie, Listenansicht, Einzeltermin löschen', as
   await a.screenshot({ path: SHOTS + '3-termin-dialog.png' });
   await a.getByRole('button', { name: 'Speichern' }).click();
   await a.locator('.agenda .event', { hasText: 'Schwimmen' }).waitFor();
-  assert.ok(await a.locator('.month .ev', { hasText: 'Schwimmen' }).count() >= 3);
+  const monthSwims = await a.locator('.month .ev', { hasText: 'Schwimmen' }).count();
+  assert.ok(monthSwims >= 3);
 
   await a.getByRole('button', { name: 'Neuer Termin' }).click();
   await a.getByLabel('Titel').fill('Oma Geburtstag');
@@ -323,6 +328,8 @@ test('Kalender: Termin anlegen, Serie, Listenansicht, Einzeltermin löschen', as
   await b.goto(w.base + '/#/kalender');
   await b.getByRole('button', { name: 'Liste', exact: true }).click();
   await b.locator('.event', { hasText: 'Oma Geburtstag' }).waitFor({ timeout: 8000 });
+  // Warten, bis wirklich die Liste (mehrere Tage) zu sehen ist und nicht noch die Tagesansicht des Monats
+  await b.waitForFunction(() => !document.querySelector('.cal-head') && document.querySelectorAll('.agenda h3').length > 3);
   const swims = await b.locator('.event', { hasText: 'Schwimmen' }).allInnerTexts();
   await b.screenshot({ path: SHOTS + '3-liste.png' });
   assert.ok(swims.length >= 8, JSON.stringify(swims));
@@ -334,6 +341,44 @@ test('Kalender: Termin anlegen, Serie, Listenansicht, Einzeltermin löschen', as
   await b.getByRole('button', { name: 'Löschen' }).click();
   await b.getByRole('button', { name: 'Nur diesen Termin' }).click();
   await b.waitForFunction((n) => document.querySelectorAll('.event').length && [...document.querySelectorAll('.event')].filter((e) => e.textContent.includes('Schwimmen')).length === n - 1, before);
+  assert.deepEqual(errors, []);
+});
+
+test('Kalender: Feiertage, besondere Tage und Schulferien', async () => {
+  await a.goto(w.base + '/#/kalender');
+  await a.getByRole('button', { name: 'Monat', exact: true }).click();
+  // Monat mit Weihnachten ansteuern (Test läuft auch in anderen Monaten)
+  for (let i = 0; i < 24; i++) {
+    if (/Dezember 2026/.test(await a.locator('.cal-head h2').innerText())) break;
+    const isBefore = await a.evaluate(() => new Date() < new Date('2026-12-01'));
+    await a.getByRole('button', { name: isBefore ? 'Nächster Monat' : 'Voriger Monat' }).click();
+  }
+  const xmas = a.getByRole('button', { name: /^Freitag, 25\. Dezember, 1\. Weihnachtsfeiertag, Weihnachtsferien/ });
+  await xmas.waitFor();
+  assert.match(await xmas.getAttribute('class'), /holiday/);
+  assert.match(await xmas.getAttribute('class'), /school/);
+  assert.match(await a.getByRole('button', { name: /^Donnerstag, 24\. Dezember, Heiligabend/ }).getAttribute('class'), /school/);
+  assert.doesNotMatch(await a.getByRole('button', { name: /^Mittwoch, 23\. Dezember/ }).getAttribute('class'), /school/);
+  await xmas.click();
+  await a.locator('.agenda .xtra.holiday', { hasText: '1. Weihnachtsfeiertag' }).waitFor();
+  await a.locator('.agenda .xtra.school', { hasText: 'Weihnachtsferien · 24.12.–8.1.' }).waitFor();
+  await a.screenshot({ path: SHOTS + '3-feiertage.png' });
+  // Schulferien ausblenden
+  await a.getByRole('button', { name: 'Feiertage und Ferien einstellen' }).click();
+  await a.locator('dialog label', { hasText: 'Schulferien' }).click();
+  await a.getByRole('button', { name: 'Übernehmen' }).click();
+  await a.waitForFunction(() => !document.querySelector('.month .day.school'));
+  assert.equal(await a.locator('.agenda .xtra.school').count(), 0);
+  // wieder einblenden
+  await a.getByRole('button', { name: 'Feiertage und Ferien einstellen' }).click();
+  await a.locator('dialog label', { hasText: 'Schulferien' }).click();
+  await a.getByRole('button', { name: 'Übernehmen' }).click();
+  await a.locator('.month .day.school').first().waitFor();
+  // Listenansicht zeigt besondere Tage auch ohne Termine
+  await a.getByRole('button', { name: 'Liste', exact: true }).click();
+  await a.locator('.agenda .xtra', { hasText: 'Heiligabend' }).waitFor();
+  await a.screenshot({ path: SHOTS + '3-feiertage-liste.png' });
+  await a.getByRole('button', { name: 'Monat', exact: true }).click();
   assert.deepEqual(errors, []);
 });
 

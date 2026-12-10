@@ -252,3 +252,15 @@ input[type="search"] { -webkit-appearance: none; }
 .suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
 .suggest:empty { display: none; }
 .suggest .sg { min-height: 36px; padding: 4px 12px; border-radius: 99px; font-size: .95rem; }
+
+/* Feiertage, besondere Tage, Schulferien */
+.month .day.school { background: #eef7ee; }
+.month .day.holiday .num { color: #d92d20; font-weight: 700; }
+.month .day.today.holiday .num { color: var(--accent-text); }
+.month .ev.hol { background: #d92d20; }
+.month .ev.spec { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+@media (prefers-color-scheme: dark) { .month .day.school { background: #1d2b22; } }
+.xtra { padding: 8px 10px; border-radius: 10px; margin-bottom: 6px; font-size: .95rem; background: var(--card); border: 1px solid var(--line); }
+.xtra.holiday { border-left: 5px solid #d92d20; }
+.xtra.special { border-left: 5px solid #f4b400; }
+.xtra.school { border-left: 5px solid #43a047; }

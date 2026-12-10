@@ -117,6 +117,12 @@ So schützt die App das Zurücksetzen:
 
 Kommt keine Mail an, findest du die Fehlermeldung im Cloudflare-Dashboard unter **Workers & Pages → familienkalender → Logs**. `E_RECIPIENT_PLAN_RESTRICTED` heißt: Die Adresse ist noch nicht bestätigt (Schritt 3). `E_SENDER_DOMAIN_NOT_AVAILABLE` heißt: Die Domain ist nicht freigeschaltet (Schritt 1).
 
+## Feiertage und Schulferien
+
+Der Kalender zeigt die gesetzlichen Feiertage in Bayern, besondere Tage wie Muttertag, Advent oder Heiligabend und die bayerischen Schulferien. Über ⚙︎ oben rechts im Kalender blendest du einzelne Arten aus. Die Einstellung gilt pro Handy.
+
+Die Schulferien kommen von der freien [OpenHolidays API](https://www.openholidaysapi.org). Die App holt sie einmal pro Woche, dafür ist nichts einzurichten. Für ein anderes Bundesland änderst du in `wrangler.jsonc` den Wert `"HOLIDAY_REGION"`, zum Beispiel `"DE-BW"`. Die Feiertage sind derzeit nur für Bayern berechnet.
+
 ## Tipps für die Einkaufsliste
 
 - **Mehrere Artikel auf einmal:** „Milch, 2 Butter, 500 g Hack“ eintippen und auf ＋ tippen. Das ergibt drei Einträge mit Mengen.

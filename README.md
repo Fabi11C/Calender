@@ -3,7 +3,7 @@
 Eine Web-App für Familien, auf Deutsch und fürs Handy gemacht. Sie lässt sich wie eine App auf dem Startbildschirm installieren (PWA).
 
 - **Konten und Familien:** Man registriert sich mit E-Mail und Passwort und legt einen Benutzernamen und eine Farbe fest. Benutzername und Farbe sehen alle in der Familie, die E-Mail-Adresse sieht nur man selbst. Eine Familie anlegen und andere per Einladungslink dazuholen. Nur Mitglieder sehen die Daten ihrer Familie.
-- **Kalender:** Monats- und Listenansicht. Termine ganztägig oder mit Uhrzeit, Personen zuordnen und wiederholen (täglich, wöchentlich, alle 2 Wochen, monatlich, jährlich). Einzelne Termine einer Serie lassen sich ändern oder löschen.
+- **Kalender:** Monats- und Listenansicht. Termine ganztägig oder mit Uhrzeit, Personen zuordnen und wiederholen (täglich, wöchentlich, alle 2 Wochen, monatlich, jährlich). Einzelne Termine einer Serie lassen sich ändern oder löschen. **Gesetzliche Feiertage in Bayern** (in der App berechnet), **besondere Tage** wie Muttertag, Fasching, Advent, Nikolaus, Heiligabend, Silvester und die Zeitumstellung, sowie **Schulferien in Bayern** von der [OpenHolidays API](https://www.openholidaysapi.org) (Daten unter ODbL, einmal pro Woche abgerufen). Alles lässt sich pro Gerät über ⚙︎ ein- und ausblenden.
 - **Einkaufslisten:** Mehrere Listen, Artikel mit Menge, abhaken. Mehrere Artikel auf einmal eintippen, etwa „Milch, 2 Butter, 1,5 kg Kartoffeln“, die Mengen erkennt die App. Beim Tippen schlägt sie frühere Artikel vor, bei leerem Feld erscheinen die häufigsten als Knöpfe. Die Vorschläge lassen sich im ⋯-Menü verwalten. Änderungen erscheinen nach höchstens etwa 3 Sekunden auf allen Geräten.
 - **Angebote:** Markt wählen (Aldi Süd, Aldi Nord, Netto (Scottie), denn's Biomarkt). Die Angebote erscheinen als Karten mit Produktbild, Preis, Rabatt und Gültigkeit, durchsuchbar und nach Kategorien gefiltert, mit Detailansicht und einem 🛒-Knopf für die Einkaufsliste. Steht ein Artikel der Einkaufsliste in einem der gewählten Märkte im Angebot, zeigt die Liste das direkt an, mit Bild.
 
@@ -28,6 +28,8 @@ src/families.js     Familien, Mitglieder, Einladungen, Geräte-Links
 src/lists.js        Einkaufslisten
 src/events.js       Termine
 src/recurrence.js   Wiederholungen aufklappen
+src/holidays.js     Feiertage und besondere Tage (Bayern)
+src/schoolholidays.js Schulferien (OpenHolidays API, zwischengespeichert)
 src/offers/         Angebote: Händler, Datenquelle, Beispieldaten, Abgleich
 public/             PWA (index.html, app.css, js/, sw.js, manifest)
 tests/              Automatische Tests
