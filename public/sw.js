@@ -1,7 +1,7 @@
 // Service Worker: macht die App installierbar und startbar ohne Netz.
 // App-Dateien: zuerst Netz (immer aktuell), bei Funkloch aus dem Zwischenspeicher.
 // API-Daten (/api/…) werden nie zwischengespeichert.
-const CACHE = 'familienkalender-v1';
+const CACHE = 'familienkalender-v2';
 const SHELL = [
   '/', '/index.html', '/app.css', '/manifest.webmanifest',
   '/js/app.js', '/js/core.js',

@@ -1,4 +1,4 @@
-// Familie: Mitglieder, Einladungslink, eigenes Profil, weiteres Gerät, Datenschutz.
+// Familie: Mitglieder, Einladungslink, eigenes Konto, weiteres Gerät, Datenschutz.
 import { api, h, state, avatar, colorPicker, openDialog, confirmDialog, toast, showError, setTitle, watchChanges, loadMe, restart } from '../core.js';
 
 async function share(url, title) {
@@ -24,6 +24,9 @@ export async function familyView(root) {
       h('div', { class: 'grow' }, h('div', {}, m.name, m.id === me.id ? ' (du)' : ''),
         m.isOwner ? h('div', { class: 'small muted' }, 'hat die Familie angelegt') : null),
       me.isOwner && m.id !== me.id
+        ? h('button', { class: 'icon ghost', 'aria-label': `Passwort-Link für ${m.name}`, title: 'Passwort vergessen? Link zum Zurücksetzen', onclick: () => resetLink(m) }, '🔑')
+        : null,
+      me.isOwner && m.id !== me.id
         ? h('button', { class: 'icon ghost', 'aria-label': `${m.name} entfernen`, onclick: async () => {
           if (!(await confirmDialog(`${m.name} entfernen?`, `${m.name} verliert den Zugriff auf alle Daten der Familie.`, 'Entfernen'))) return;
           try { await api('DELETE', '/api/family/members/' + m.id); await refresh(); } catch (e) { showError(e); }
@@ -34,10 +37,36 @@ export async function familyView(root) {
     const editMe = () => {
       const picker = colorPicker(me.color);
       openDialog('Mein Profil', h('div', {},
-        h('div', { class: 'field' }, h('label', { for: 'pn' }, 'Name'), h('input', { id: 'pn', name: 'name', value: me.name, required: true, maxlength: 40 })),
+        h('div', { class: 'field' }, h('label', { for: 'pn' }, 'Benutzername (sehen alle in der Familie)'), h('input', { id: 'pn', name: 'name', value: me.name, required: true, maxlength: 40 })),
         h('div', { class: 'field' }, h('label', {}, 'Farbe'), picker)), {
         onSubmit: async (fd) => { await api('PATCH', '/api/me', Object.fromEntries(fd)); await refresh(); },
       });
+    };
+
+    const editCredentials = () => openDialog('E-Mail und Passwort', h('div', {},
+      h('div', { class: 'field' }, h('label', { for: 'ce' }, 'E-Mail-Adresse (nur für dich sichtbar)'),
+        h('input', { id: 'ce', name: 'email', type: 'email', value: me.email || '', required: true, maxlength: 200, autocomplete: 'email' })),
+      h('div', { class: 'field' }, h('label', { for: 'cn' }, 'Neues Passwort (leer lassen = unverändert)'),
+        h('input', { id: 'cn', name: 'newPassword', type: 'password', minlength: 8, maxlength: 200, autocomplete: 'new-password' })),
+      me.hasPassword ? h('div', { class: 'field' }, h('label', { for: 'cc' }, 'Aktuelles Passwort zur Bestätigung'),
+        h('input', { id: 'cc', name: 'currentPassword', type: 'password', required: true, maxlength: 200, autocomplete: 'current-password' })) : null,
+      h('p', { class: 'small muted' }, 'Nach einem neuen Passwort wirst du auf allen anderen Geräten abgemeldet.')), {
+      onSubmit: async (fd) => {
+        await api('PUT', '/api/me/credentials', Object.fromEntries(fd));
+        await refresh();
+        toast('Gespeichert');
+      },
+    });
+
+    const resetLink = async (m) => {
+      try {
+        const { token, minutes } = await api('POST', `/api/family/members/${m.id}/reset-link`);
+        const url = `${location.origin}/#/passwort/${token}`;
+        openDialog(`Neues Passwort für ${m.name}`, h('div', { class: 'stack' },
+          h('p', {}, `Schick ${m.name} diesen Link. Damit kann ${m.name} ein neues Passwort festlegen. Er gilt ${minutes} Minuten und nur einmal.`),
+          h('input', { value: url, readonly: true, onfocus: (e) => e.target.select() }),
+          h('button', { type: 'button', class: 'full', onclick: () => share(url, 'Passwort zurücksetzen') }, 'Teilen / Kopieren')));
+      } catch (e) { showError(e); }
     };
 
     const renameFamily = () => openDialog('Familie umbenennen',
@@ -75,7 +104,7 @@ export async function familyView(root) {
     };
 
     const logout = async () => {
-      if (!(await confirmDialog('Auf diesem Gerät abmelden?', 'Ohne einen Geräte-Link von einem anderen angemeldeten Gerät kommst du danach nicht mehr in dein Profil. Erstelle vorher einen Geräte-Link, wenn du später wieder hinein willst.', 'Abmelden'))) return;
+      if (!(await confirmDialog('Auf diesem Gerät abmelden?', 'Du kannst dich jederzeit wieder mit E-Mail und Passwort anmelden.', 'Abmelden'))) return;
       try { await api('POST', '/api/logout'); restart('#/'); } catch (e) { showError(e); }
     };
 
@@ -91,12 +120,14 @@ export async function familyView(root) {
         me.isOwner ? h('button', { class: 'full', onclick: newInvite }, 'Link erneuern') : null),
       h('section', { class: 'card stack' },
         h('h2', {}, 'Ich'),
-        h('div', { class: 'row' }, avatar(me), h('div', { class: 'grow' }, me.name), h('button', { onclick: editMe }, 'Bearbeiten')),
+        h('div', { class: 'row' }, avatar(me), h('div', { class: 'grow' }, h('div', {}, me.name), h('div', { class: 'small muted' }, me.email || 'noch keine E-Mail hinterlegt')),
+          h('button', { onclick: editMe }, 'Bearbeiten')),
+        h('button', { class: 'full' + (me.hasPassword ? '' : ' primary'), onclick: editCredentials }, me.hasPassword ? 'E-Mail oder Passwort ändern' : 'E-Mail und Passwort festlegen'),
         h('button', { class: 'full', onclick: deviceLink }, 'Auf weiterem Gerät anmelden'),
         h('button', { class: 'full', onclick: logout }, 'Auf diesem Gerät abmelden')),
       h('section', { class: 'card stack' },
         h('h2', {}, 'Datenschutz'),
-        h('p', { class: 'small muted' }, 'Gespeichert werden nur: Namen und Farben der Mitglieder, eure Termine und Einkaufslisten. Keine E-Mail-Adressen, keine Passwörter, keine IP-Adressen. Nur Mitglieder eurer Familie sehen diese Daten.'),
+        h('p', { class: 'small muted' }, 'Gespeichert werden nur: Benutzernamen und Farben, eure Termine und Einkaufslisten sowie für jedes Konto die E-Mail-Adresse (nur zur Anmeldung, für andere unsichtbar) und das Passwort als Hash, also nicht lesbar. Keine IP-Adressen. Nur Mitglieder eurer Familie sehen eure Daten.'),
         h('button', { class: 'full danger', onclick: leave }, 'Familie verlassen'),
         me.isOwner ? h('button', { class: 'full danger', onclick: deleteAll }, 'Familie und alle Daten löschen') : null),
     );

@@ -67,10 +67,19 @@ export class Client {
   del(p) { return this.req('DELETE', p); }
 }
 
+// Eindeutige Zugangsdaten für Tests.
+let n = 0;
+export const PASSWORD = 'geheim-123';
+export function creds() {
+  n += 1;
+  return { email: `test${process.pid}-${n}-${Math.random().toString(36).slice(2, 7)}@example.org`, password: PASSWORD };
+}
+
 // Legt eine Familie an und liefert den angemeldeten Client.
 export async function makeFamily(base, familyName = 'Familie Test', name = 'Anna', color = '#1e88e5') {
   const c = new Client(base);
-  const r = await c.post('/api/families', { familyName, name, color });
+  c.creds = creds();
+  const r = await c.post('/api/families', { familyName, name, color, ...c.creds });
   if (r.status !== 201) throw new Error('Familie anlegen fehlgeschlagen: ' + JSON.stringify(r));
   const me = await c.get('/api/me');
   c.me = me.data;

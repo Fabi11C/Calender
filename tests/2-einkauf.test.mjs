@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startWorker, Client, makeFamily } from './helpers.mjs';
+import { startWorker, Client, makeFamily, creds } from './helpers.mjs';
 
 let w;
 before(async () => { w = await startWorker(); });
@@ -47,7 +47,7 @@ test('Eingaben werden geprüft', async () => {
 test('Änderungen erhöhen den Zähler (Grundlage der Live-Aktualisierung)', async () => {
   const a = await makeFamily(w.base);
   const b = new Client(w.base);
-  await b.post('/api/join', { token: a.me.family.inviteToken, name: 'B', color: '#000000' });
+  await b.post('/api/join', { ...creds(), token: a.me.family.inviteToken, name: 'B', color: '#000000' });
   const id = (await a.get('/api/lists')).data.lists[0].id;
   const before = (await b.get('/api/rev')).data.rev;
   await a.post(`/api/lists/${id}/items`, { name: 'Äpfel' });

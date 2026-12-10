@@ -1,6 +1,6 @@
 // Einstieg der App: Anmeldestatus prüfen und Ansichten anhand der URL (#/…) wählen.
 import { state, stopWatching, setTitle, h, loadMe } from './core.js';
-import { startView, joinView, deviceLoginView } from './views/start.js';
+import { startView, joinView, deviceLoginView, resetView } from './views/start.js';
 import { familyView } from './views/family.js';
 
 const views = {
@@ -33,6 +33,10 @@ async function route() {
     if (name === 'geraet' && rest[0]) {
       shell(false);
       return void root.replaceChildren(await deviceLoginView(rest[0]));
+    }
+    if (name === 'passwort' && rest[0]) {
+      shell(false);
+      return void root.replaceChildren(resetView(rest[0]));
     }
     if (!state.me && !(await loadMe())) {
       shell(false);

@@ -28,27 +28,68 @@ before(async () => {
 });
 after(async () => { await browser?.close(); w?.stop(); });
 
-test('Familie anlegen und Mitglied per Link einladen', async () => {
+test('Konto anlegen, Familie gründen, Mitglied per Link einladen', async () => {
   await a.goto(w.base + '/');
+  await a.getByRole('heading', { name: 'Anmelden' }).waitFor();
+  await a.getByRole('button', { name: 'Neue Familie' }).click();
   await a.getByLabel('Name der Familie').fill('Familie Cerny');
-  await a.getByLabel('Dein Name').fill('Fabian');
+  await a.getByLabel('E-Mail-Adresse').fill('fabian@example.org');
+  await a.getByLabel(/^Passwort/).fill('mein-passwort');
+  await a.getByLabel(/^Benutzername/).fill('Fabian');
+  await a.screenshot({ path: SHOTS + '1-registrieren.png' });
   await a.getByRole('button', { name: 'Familie anlegen' }).click();
   await a.waitForURL(/#\/kalender/);
   await a.getByRole('link', { name: /Familie/ }).click();
   await a.getByRole('heading', { name: 'Mitglieder' }).waitFor();
-  await a.screenshot({ path: SHOTS + '1-familie.png' });
+  await a.getByText('fabian@example.org').waitFor(); // eigene E-Mail sichtbar
 
   const me = await a.evaluate(() => fetch('/api/me').then((r) => r.json()));
   await b.goto(`${w.base}/#/einladung/${me.family.inviteToken}`);
   await b.getByRole('heading', { name: /Einladung zu „Familie Cerny“/ }).waitFor();
-  await b.getByLabel('Dein Name').fill('Lena');
+  await b.getByLabel('E-Mail-Adresse').fill('lena@example.org');
+  await b.getByLabel(/^Passwort/).fill('lenas-passwort');
+  await b.getByLabel(/^Benutzername/).fill('Lena');
   await b.getByRole('button', { name: 'Farbe #d81b60' }).click();
   await b.screenshot({ path: SHOTS + '1-einladung.png' });
-  await b.getByRole('button', { name: 'Beitreten' }).click();
+  await b.getByRole('button', { name: 'Konto anlegen und beitreten' }).click();
   await b.waitForURL(/#\/kalender/);
 
-  // Handy A sieht Lena ohne Neuladen (Live-Aktualisierung).
+  // Handy A sieht Lena ohne Neuladen (Live-Aktualisierung), aber nicht ihre E-Mail.
   await a.getByText('Lena', { exact: true }).waitFor({ timeout: 8000 });
+  assert.equal(await a.getByText('lena@example.org').count(), 0);
+  await a.screenshot({ path: SHOTS + '1-familie.png', fullPage: true });
+  assert.deepEqual(errors, []);
+});
+
+test('Abmelden und mit E-Mail und Passwort wieder anmelden', async () => {
+  await b.goto(w.base + '/#/familie');
+  await b.getByRole('button', { name: 'Auf diesem Gerät abmelden' }).click();
+  await b.locator('dialog').getByRole('button', { name: 'Abmelden' }).click();
+  await b.getByRole('heading', { name: 'Anmelden' }).waitFor();
+  await b.getByLabel('E-Mail-Adresse').fill('lena@example.org');
+  await b.getByLabel('Passwort').fill('falsches-pw');
+  await b.locator('form').getByRole('button', { name: 'Anmelden' }).click();
+  await b.getByText('E-Mail-Adresse oder Passwort ist falsch').waitFor();
+  await b.getByLabel('Passwort').fill('lenas-passwort');
+  await b.locator('form').getByRole('button', { name: 'Anmelden' }).click();
+  await b.waitForURL(/#\/kalender/);
+  await b.getByRole('link', { name: /Familie/ }).click();
+  await b.getByText('lena@example.org').waitFor();
+});
+
+test('Passwort vergessen: Link von der Ersteller:in', async () => {
+  await a.goto(w.base + '/#/familie');
+  await a.getByRole('button', { name: 'Passwort-Link für Lena' }).click();
+  const url = await a.locator('dialog input').inputValue();
+  assert.match(url, /#\/passwort\//);
+  await a.getByRole('button', { name: 'Abbrechen' }).click();
+  await b.goto(url);
+  await b.getByLabel(/^Passwort \(/).fill('lenas-neues-pw');
+  await b.getByLabel('Passwort wiederholen').fill('lenas-neues-pw');
+  await b.getByRole('button', { name: 'Passwort speichern und anmelden' }).click();
+  await b.waitForURL(/#\/kalender/);
+  const ok = await b.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'lena@example.org', password: 'lenas-neues-pw' }) }).then((r) => r.status));
+  assert.equal(ok, 200);
   assert.deepEqual(errors, []);
 });
 

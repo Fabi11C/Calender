@@ -1,40 +1,66 @@
-// Begrüßung: Familie anlegen, per Einladung beitreten, weiteres Gerät anmelden.
-import { api, h, colorPicker, showError, state, restart } from '../core.js';
+// Begrüßung: anmelden, Familie anlegen, per Einladung beitreten, weiteres Gerät, Passwort zurücksetzen.
+import { api, h, colorPicker, showError, state, restart, fill } from '../core.js';
 
 function goHome() {
   restart('#/kalender');
 }
 
 const privacyNote = () => h('p', { class: 'small muted center' },
-  'Gespeichert werden nur der Name und die Farbe, die du hier eingibst. Kein Passwort, keine E-Mail-Adresse. ' +
-  'Angemeldet bleibst du über ein Cookie auf diesem Gerät.');
+  'Deine E-Mail-Adresse dient nur zur Anmeldung und ist für andere unsichtbar. ' +
+  'Das Passwort wird nur verschlüsselt (als Hash) gespeichert. Deine Familie sieht deinen Benutzernamen und deine Farbe.');
 
-export function startView() {
-  const form = h('form', { class: 'card stack' },
-    h('h2', {}, 'Neue Familie anlegen'),
-    h('div', { class: 'field' }, h('label', { for: 'fn' }, 'Name der Familie'),
-      h('input', { id: 'fn', name: 'familyName', required: true, maxlength: 60, placeholder: 'z. B. Familie Müller' })),
-    h('div', { class: 'field' }, h('label', { for: 'mn' }, 'Dein Name'),
-      h('input', { id: 'mn', name: 'name', required: true, maxlength: 40, placeholder: 'z. B. Papa oder Fabian', autocomplete: 'given-name' })),
-    h('div', { class: 'field' }, h('label', {}, 'Deine Farbe'), colorPicker()),
-    h('button', { type: 'submit', class: 'primary full' }, 'Familie anlegen'),
-  );
+const field = (id, label, input) => h('div', { class: 'field' }, h('label', { for: id }, label), input);
+const emailField = () => field('em', 'E-Mail-Adresse', h('input', { id: 'em', name: 'email', type: 'email', required: true, maxlength: 200, autocomplete: 'email', inputmode: 'email' }));
+const newPasswordField = () => field('pw', 'Passwort (mind. 8 Zeichen)', h('input', { id: 'pw', name: 'password', type: 'password', required: true, minlength: 8, maxlength: 200, autocomplete: 'new-password' }));
+const usernameField = () => field('un', 'Benutzername (sehen alle in der Familie)', h('input', { id: 'un', name: 'name', required: true, maxlength: 40, autocomplete: 'nickname', placeholder: 'z. B. Papa oder Fabian' }));
+
+function submitTo(form, path, extra = {}) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(form);
+    const btn = form.querySelector('button[type=submit]');
+    btn.disabled = true;
     try {
-      await api('POST', '/api/families', Object.fromEntries(fd));
+      await api('POST', path, { ...extra, ...Object.fromEntries(new FormData(form)) });
       goHome();
-    } catch (err) { showError(err); }
+    } catch (err) { showError(err); } finally { btn.disabled = false; }
   });
+  return form;
+}
+
+export function startView() {
+  let mode = 'login';
+  const body = h('div', {});
+  const seg = h('div', { class: 'seg', role: 'tablist' });
+
+  const loginForm = () => submitTo(h('form', { class: 'card stack' },
+    h('h2', {}, 'Anmelden'),
+    emailField(),
+    field('lp', 'Passwort', h('input', { id: 'lp', name: 'password', type: 'password', required: true, maxlength: 200, autocomplete: 'current-password' })),
+    h('button', { type: 'submit', class: 'primary full' }, 'Anmelden'),
+    h('p', { class: 'small muted' }, 'Passwort vergessen? Die Person, die eure Familie angelegt hat, kann dir unter „Familie“ einen Link zum Zurücksetzen schicken.'),
+  ), '/api/login');
+
+  const createForm = () => submitTo(h('form', { class: 'card stack' },
+    h('h2', {}, 'Neue Familie anlegen'),
+    field('fn', 'Name der Familie', h('input', { id: 'fn', name: 'familyName', required: true, maxlength: 60, placeholder: 'z. B. Familie Müller' })),
+    emailField(),
+    newPasswordField(),
+    usernameField(),
+    h('div', { class: 'field' }, h('label', {}, 'Deine Farbe'), colorPicker()),
+    h('button', { type: 'submit', class: 'primary full' }, 'Familie anlegen'),
+    h('p', { class: 'small muted' }, 'Du wurdest eingeladen? Dann öffne einfach den Einladungslink, den du bekommen hast.'),
+  ), '/api/families');
+
+  const render = () => {
+    fill(seg, [['login', 'Anmelden'], ['create', 'Neue Familie']].map(([k, l]) =>
+      h('button', { type: 'button', 'aria-pressed': String(mode === k), onclick: () => { mode = k; render(); } }, l)));
+    fill(body, mode === 'login' ? loginForm() : createForm());
+  };
+  render();
   return h('div', {},
     h('div', { class: 'hero' }, h('div', { class: 'logo' }, '👪'), h('h1', {}, 'Familienkalender'),
       h('p', { class: 'muted' }, 'Termine und Einkaufslisten für die ganze Familie.')),
-    form,
-    h('div', { class: 'card small muted' },
-      'Du wurdest eingeladen? Öffne einfach den Einladungslink, den du bekommen hast.'),
-    privacyNote(),
-  );
+    seg, body, privacyNote());
 }
 
 export async function joinView(token) {
@@ -46,21 +72,17 @@ export async function joinView(token) {
       h('p', {}, 'Dieser Einladungslink funktioniert nicht mehr. Bitte frag nach einem neuen Link.'),
       h('a', { class: 'btn', href: '#/' }, 'Zur Startseite'));
   }
-  const form = h('form', { class: 'card stack' },
+  const form = submitTo(h('form', { class: 'card stack' },
     h('h2', {}, `Einladung zu „${info.familyName}“`),
-    state.me ? h('p', { class: 'banner warn' }, 'Achtung: Dieses Gerät ist schon in einer Familie angemeldet. Wenn du beitrittst, wechselst du zur neuen Familie.') : null,
-    h('div', { class: 'field' }, h('label', { for: 'jn' }, 'Dein Name'),
-      h('input', { id: 'jn', name: 'name', required: true, maxlength: 40, autocomplete: 'given-name' })),
+    state.me ? h('p', { class: 'banner warn' }, 'Achtung: Dieses Gerät ist schon angemeldet. Wenn du beitrittst, wechselst du zum neuen Konto.') : null,
+    h('p', { class: 'small muted' }, 'Lege dein Konto an:'),
+    emailField(),
+    newPasswordField(),
+    usernameField(),
     h('div', { class: 'field' }, h('label', {}, 'Deine Farbe'), colorPicker()),
-    h('button', { type: 'submit', class: 'primary full' }, 'Beitreten'),
-  );
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      await api('POST', '/api/join', { token, ...Object.fromEntries(new FormData(form)) });
-      goHome();
-    } catch (err) { showError(err); }
-  });
+    h('button', { type: 'submit', class: 'primary full' }, 'Konto anlegen und beitreten'),
+    h('p', { class: 'small muted' }, 'Schon Mitglied? ', h('a', { href: '#/' }, 'Hier anmelden')),
+  ), '/api/join', { token });
   return h('div', {}, h('div', { class: 'hero' }, h('div', { class: 'logo' }, '👋'), h('h1', {}, 'Willkommen!')), form, privacyNote());
 }
 
@@ -77,4 +99,23 @@ export async function deviceLoginView(token) {
     h('div', { class: 'card stack' },
       h('p', {}, 'Mit diesem Link meldest du dich als dieselbe Person auf diesem Gerät an. Der Link gilt nur einmal und nur kurz.'),
       btn));
+}
+
+export function resetView(token) {
+  const form = h('form', { class: 'card stack' },
+    h('h2', {}, 'Neues Passwort festlegen'),
+    newPasswordField(),
+    field('pw2', 'Passwort wiederholen', h('input', { id: 'pw2', name: 'repeat', type: 'password', required: true, minlength: 8, maxlength: 200, autocomplete: 'new-password' })),
+    h('button', { type: 'submit', class: 'primary full' }, 'Passwort speichern und anmelden'));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    if (fd.get('password') !== fd.get('repeat')) return showError(new Error('Die Passwörter stimmen nicht überein'));
+    try {
+      await api('POST', '/api/password-reset', { token, password: fd.get('password') });
+      goHome();
+    } catch (err) { showError(err); }
+  });
+  return h('div', {}, h('div', { class: 'hero' }, h('div', { class: 'logo' }, '🔑'), h('h1', {}, 'Passwort zurücksetzen')), form,
+    h('p', { class: 'small muted center' }, 'Danach bist du auf allen anderen Geräten abgemeldet.'));
 }

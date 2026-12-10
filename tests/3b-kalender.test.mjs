@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startWorker, Client, makeFamily } from './helpers.mjs';
+import { startWorker, Client, makeFamily, creds } from './helpers.mjs';
 
 let w;
 before(async () => { w = await startWorker(); });
@@ -11,7 +11,7 @@ const range = (c, from, to) => c.get(`/api/events?from=${from}&to=${to}`).then((
 test('Termin mit Uhrzeit und ganztägig anlegen, Personen zuordnen', async () => {
   const a = await makeFamily(w.base);
   const ben = new Client(w.base);
-  await ben.post('/api/join', { token: a.me.family.inviteToken, name: 'Ben', color: '#000000' });
+  await ben.post('/api/join', { ...creds(), token: a.me.family.inviteToken, name: 'Ben', color: '#000000' });
   const benId = (await ben.get('/api/me')).data.me.id;
   const r1 = await a.post('/api/events', {
     title: 'Zahnarzt', startDate: '2026-12-15', startTime: '09:30', endDate: '2026-12-15', endTime: '10:15', memberIds: [benId],
@@ -115,7 +115,7 @@ test('Geburtstag jährlich', async () => {
 test('Austritt eines Mitglieds entfernt nur seine Zuordnung', async () => {
   const a = await makeFamily(w.base);
   const ben = new Client(w.base);
-  await ben.post('/api/join', { token: a.me.family.inviteToken, name: 'Ben', color: '#000000' });
+  await ben.post('/api/join', { ...creds(), token: a.me.family.inviteToken, name: 'Ben', color: '#000000' });
   const benId = (await ben.get('/api/me')).data.me.id;
   const { id } = (await a.post('/api/events', { title: 'Kino', allDay: true, startDate: '2026-12-20', memberIds: [benId, a.me.me.id] })).data;
   await ben.del('/api/me');

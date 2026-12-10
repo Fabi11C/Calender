@@ -69,13 +69,15 @@ Der Schlüssel liegt nur bei Cloudflare. Er steht nicht im Code und kommt nie zu
 ## Schritt 6: Auf dem Handy installieren
 
 1. Öffne die Adresse aus Schritt 4 auf dem Handy.
-2. Lege die Familie an: Familienname, dein Name, deine Farbe.
+2. Wähle **Neue Familie** und gib ein: Familienname, deine E-Mail-Adresse, ein Passwort (mindestens 8 Zeichen), deinen Benutzernamen und deine Farbe.
 3. Installiere die App:
    - **iPhone (Safari):** Teilen-Symbol → **Zum Home-Bildschirm**.
    - **Android (Chrome):** Menü ⋮ → **App installieren** oder **Zum Startbildschirm hinzufügen**.
-4. Tippe unter **Familie → Einladungslink teilen** und schick den Link per Messenger an deine Familie.
+4. Tippe unter **Familie → Einladungslink teilen** und schick den Link per Messenger an deine Familie. Jede Person legt damit ihr eigenes Konto an.
 
-**Wichtig:** Angemeldet bleibst du über ein Cookie auf dem Gerät. Für ein zweites Gerät, etwa ein Tablet, nutzt du **Familie → Auf weiterem Gerät anmelden**. Wer sich abmeldet oder die Browserdaten löscht, kommt nur über einen Geräte-Link eines anderen angemeldeten Geräts zurück. Ist das letzte Gerät weg, tritt man über den Einladungslink als neues Mitglied wieder bei.
+**Anmelden auf einem anderen Gerät:** einfach die Adresse öffnen und mit E-Mail und Passwort anmelden.
+
+**Passwort vergessen:** Die Person, die die Familie angelegt hat, tippt unter **Familie** beim betroffenen Mitglied auf 🔑 und schickt den Link weiter. Er gilt 60 Minuten. Wer die Familie angelegt hat und das eigene Passwort vergisst, braucht ein Gerät, auf dem er oder sie noch angemeldet ist: dort unter **Familie → E-Mail oder Passwort ändern** oder über **Auf weiterem Gerät anmelden**.
 
 ## Später: Änderungen hochladen
 

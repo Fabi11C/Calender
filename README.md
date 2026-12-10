@@ -2,7 +2,7 @@
 
 Eine Web-App für Familien, auf Deutsch und fürs Handy gemacht. Sie lässt sich wie eine App auf dem Startbildschirm installieren (PWA).
 
-- **Familien:** Eine Familie anlegen und andere per Einladungslink dazuholen. Jedes Mitglied hat einen Namen und eine Farbe. Nur Mitglieder sehen die Daten ihrer Familie.
+- **Konten und Familien:** Man registriert sich mit E-Mail und Passwort und legt einen Benutzernamen und eine Farbe fest. Benutzername und Farbe sehen alle in der Familie, die E-Mail-Adresse sieht nur man selbst. Eine Familie anlegen und andere per Einladungslink dazuholen. Nur Mitglieder sehen die Daten ihrer Familie.
 - **Kalender:** Monats- und Listenansicht. Termine ganztägig oder mit Uhrzeit, Personen zuordnen und wiederholen (täglich, wöchentlich, alle 2 Wochen, monatlich, jährlich). Einzelne Termine einer Serie lassen sich ändern oder löschen.
 - **Einkaufslisten:** Mehrere Listen, Artikel mit Menge, abhaken. Änderungen erscheinen nach höchstens etwa 3 Sekunden auf allen Geräten.
 - **Angebote:** Aktuelle Aldi-Süd-Angebote mit Preis und Gültigkeit, durchsuchbar. Steht ein Artikel deiner Einkaufsliste im Angebot, zeigt die Liste das direkt an.
@@ -21,7 +21,8 @@ Wie du die App online stellst, steht in **[ANLEITUNG.md](ANLEITUNG.md)**.
 
 ```
 src/index.js        Einstieg: API unter /api/*, sonst statische Dateien, Cron
-src/auth.js         Anmeldung per Cookie (nur Hash in der DB)
+src/auth.js         Sitzungen per Cookie (nur Hash in der DB)
+src/passwords.js    Passwort-Hashing (PBKDF2-SHA256)
 src/families.js     Familien, Mitglieder, Einladungen, Geräte-Links
 src/lists.js        Einkaufslisten
 src/events.js       Termine
@@ -35,11 +36,16 @@ tests/              Automatische Tests
 
 Die App speichert nur, was sie wirklich braucht:
 
-- Name und Farbe jedes Mitglieds. Es gibt keine E-Mail-Adresse, kein Passwort, kein Geburtsdatum und keine IP-Adressen.
+- Benutzername und Farbe jedes Mitglieds. Beides sieht die ganze Familie.
+- Die E-Mail-Adresse jedes Kontos. Sie dient nur zur Anmeldung, ist für andere Mitglieder unsichtbar und bekommt keine Mails.
+- Das Passwort nur als PBKDF2-SHA256-Hash mit zufälligem Salz. Es sind 50.000 Durchgänge, gemessen etwa 8 ms, damit die Anmeldung in die CPU-Grenze des kostenlosen Tarifs passt. Die Zahl steht im Hash und kann später erhöht werden.
+- Keine IP-Adressen, kein Geburtsdatum.
 - Termine und Einkaufslisten der Familie.
 - Für jede Anmeldung ein zufälliges Token im Cookie (HttpOnly, Secure, SameSite=Lax). In der Datenbank liegt nur sein SHA-256-Hash.
 
-Jede Datenbankabfrage ist an die Familie der angemeldeten Person gebunden. Die Tests prüfen ausdrücklich, dass eine Familie keine Listen, Artikel, Termine oder Mitglieder einer anderen Familie lesen, ändern oder löschen kann. Wer die Familie verlässt, wird gelöscht. Die Person, die die Familie angelegt hat, kann alle Daten auf einmal löschen.
+Nach 5 falschen Passwörtern ist ein Konto 15 Minuten gesperrt. Wer sein Passwort vergessen hat, bekommt von der Person, die die Familie angelegt hat, einen Einmal-Link zum Zurücksetzen (60 Minuten gültig). Die App braucht dafür keinen E-Mail-Versand. Nach einer Passwortänderung werden alle anderen Geräte abgemeldet.
+
+Jede Datenbankabfrage ist an die Familie der angemeldeten Person gebunden. Die Tests prüfen ausdrücklich, dass eine Familie keine Listen, Artikel, Termine oder Mitglieder einer anderen Familie lesen, ändern oder löschen kann. Wer die Familie verlässt, dessen Konto wird gelöscht, samt E-Mail-Adresse. Die Person, die die Familie angelegt hat, kann alle Daten auf einmal löschen.
 
 ## Angebote: Datenquelle
 

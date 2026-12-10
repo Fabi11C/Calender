@@ -1,9 +1,14 @@
-// Familien, Mitglieder, Einladungen und Geräte-Links.
+// Familien, Mitglieder (Konten mit E-Mail und Passwort), Einladungen und Einmal-Links.
 import { HttpError, json, readJson, text, color, newId, randomToken, sha256 } from './http.js';
 import { createDefaultList } from './lists.js';
 import { createSession, requireMember, currentMember, clearCookie } from './auth.js';
+import { hashPassword, verifyPassword, checkPassword, checkEmail } from './passwords.js';
 
 const DEVICE_LINK_MINUTES = 15;
+const RESET_LINK_MINUTES = 60;
+const MAX_FAILED = 5;
+const LOCK_MINUTES = 15;
+const OWNER_ONLY = 'Nur die Person, die die Familie angelegt hat, darf das';
 
 export function bumpRev(env, familyId) {
   return env.DB.prepare('UPDATE families SET rev = rev + 1 WHERE id = ?').bind(familyId);
@@ -16,7 +21,8 @@ async function familyPayload(env, me) {
     'SELECT id, name, color, is_owner FROM members WHERE family_id = ? ORDER BY created_at',
   ).bind(me.family_id).all();
   return {
-    me: { id: me.id, name: me.name, color: me.color, isOwner: !!me.is_owner },
+    // Die eigene E-Mail-Adresse sieht nur man selbst; die Mitgliederliste enthält keine.
+    me: { id: me.id, name: me.name, color: me.color, isOwner: !!me.is_owner, email: me.email || null, hasPassword: !!me.password_hash },
     family: { id: family.id, name: family.name, inviteToken: family.invite_token, rev: family.rev },
     members: members.map((m) => ({ id: m.id, name: m.name, color: m.color, isOwner: !!m.is_owner })),
   };
@@ -28,31 +34,58 @@ async function dropCurrentSession(request, env) {
   if (me) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(me.tokenHash).run();
 }
 
-async function addMember(env, familyId, name, col, isOwner) {
-  const id = newId();
-  await env.DB.prepare(
-    'INSERT INTO members (id, family_id, name, color, is_owner, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).bind(id, familyId, name, col, isOwner ? 1 : 0, Date.now()).run();
-  return id;
+function insertMember(env, id, familyId, a, isOwner) {
+  return env.DB.prepare(
+    'INSERT INTO members (id, family_id, name, color, is_owner, created_at, email, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  ).bind(id, familyId, a.name, a.color, isOwner ? 1 : 0, Date.now(), a.email, a.passwordHash);
+}
+
+// Liest E-Mail, Passwort, Benutzername und Farbe für ein neues Konto.
+async function readAccount(env, body) {
+  const email = checkEmail(body.email);
+  const password = checkPassword(body.password);
+  const name = text(body.name, 'Benutzername', { max: 40 });
+  const col = color(body.color);
+  await ensureEmailFree(env, email);
+  return { email, name, color: col, passwordHash: await hashPassword(password) };
+}
+
+async function ensureEmailFree(env, email, exceptId = '') {
+  const taken = await env.DB.prepare('SELECT id FROM members WHERE email = ? AND id != ?').bind(email, exceptId).first();
+  if (taken) throw new HttpError(409, 'Mit dieser E-Mail-Adresse gibt es schon ein Konto. Bitte melde dich an.');
+}
+
+// Benutzernamen sind innerhalb einer Familie eindeutig (Groß-/Kleinschreibung egal).
+async function ensureNameFree(env, familyId, name, exceptId = '') {
+  const taken = await env.DB.prepare('SELECT id FROM members WHERE family_id = ? AND lower(name) = lower(?) AND id != ?')
+    .bind(familyId, name, exceptId).first();
+  if (taken) throw new HttpError(409, `Den Benutzernamen „${name}“ gibt es in der Familie schon`);
+}
+
+async function loadAccount(env, memberId) {
+  return env.DB.prepare('SELECT id, family_id, email, password_hash FROM members WHERE id = ?').bind(memberId).first();
 }
 
 export function registerFamilyRoutes(router) {
   router.on('GET', '/api/me', async (req, env) => {
     const me = await requireMember(req, env);
-    return json(await familyPayload(env, me));
+    const acc = await loadAccount(env, me.id);
+    return json(await familyPayload(env, { ...me, email: acc.email, password_hash: acc.password_hash }));
   });
 
   router.on('POST', '/api/families', async (req, env) => {
     const body = await readJson(req);
     const familyName = text(body.familyName, 'Familienname', { max: 60 });
-    const name = text(body.name, 'Name', { max: 40 });
-    const col = color(body.color);
+    const account = await readAccount(env, body);
     await dropCurrentSession(req, env);
     const familyId = newId();
-    await env.DB.prepare('INSERT INTO families (id, name, invite_token, created_at) VALUES (?, ?, ?, ?)')
-      .bind(familyId, familyName, randomToken(18), Date.now()).run();
-    const memberId = await addMember(env, familyId, name, col, true);
-    await createDefaultList(env, familyId).run();
+    const memberId = newId();
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO families (id, name, invite_token, created_at) VALUES (?, ?, ?, ?)')
+        .bind(familyId, familyName, randomToken(18), Date.now()),
+      insertMember(env, memberId, familyId, account, true),
+      createDefaultList(env, familyId),
+    ]);
     const cookie = await createSession(env, memberId);
     return json({ ok: true }, 201, { 'set-cookie': cookie });
   });
@@ -67,13 +100,13 @@ export function registerFamilyRoutes(router) {
   router.on('POST', '/api/join', async (req, env) => {
     const body = await readJson(req);
     const token = text(body.token, 'Einladung', { max: 100 });
-    const name = text(body.name, 'Name', { max: 40 });
-    const col = color(body.color);
     const fam = await env.DB.prepare('SELECT id FROM families WHERE invite_token = ?').bind(token).first();
     if (!fam) throw new HttpError(404, 'Einladung ungültig oder abgelaufen');
+    const account = await readAccount(env, body);
+    await ensureNameFree(env, fam.id, account.name);
     await dropCurrentSession(req, env);
-    const memberId = await addMember(env, fam.id, name, col, false);
-    await bumpRev(env, fam.id).run();
+    const memberId = newId();
+    await env.DB.batch([insertMember(env, memberId, fam.id, account, false), bumpRev(env, fam.id)]);
     const cookie = await createSession(env, memberId);
     return json({ ok: true }, 201, { 'set-cookie': cookie });
   });
@@ -81,7 +114,7 @@ export function registerFamilyRoutes(router) {
   // Neuen Einladungslink erzeugen; der alte wird damit ungültig.
   router.on('POST', '/api/family/invite', async (req, env) => {
     const me = await requireMember(req, env);
-    if (!me.is_owner) throw new HttpError(403, 'Nur die Person, die die Familie angelegt hat, darf das');
+    if (!me.is_owner) throw new HttpError(403, OWNER_ONLY);
     const token = randomToken(18);
     await env.DB.prepare('UPDATE families SET invite_token = ? WHERE id = ?').bind(token, me.family_id).run();
     return json({ inviteToken: token });
@@ -89,7 +122,7 @@ export function registerFamilyRoutes(router) {
 
   router.on('PATCH', '/api/family', async (req, env) => {
     const me = await requireMember(req, env);
-    if (!me.is_owner) throw new HttpError(403, 'Nur die Person, die die Familie angelegt hat, darf das');
+    if (!me.is_owner) throw new HttpError(403, OWNER_ONLY);
     const body = await readJson(req);
     const name = text(body.name, 'Familienname', { max: 60 });
     await env.DB.batch([
@@ -102,8 +135,9 @@ export function registerFamilyRoutes(router) {
   router.on('PATCH', '/api/me', async (req, env) => {
     const me = await requireMember(req, env);
     const body = await readJson(req);
-    const name = body.name !== undefined ? text(body.name, 'Name', { max: 40 }) : me.name;
+    const name = body.name !== undefined ? text(body.name, 'Benutzername', { max: 40 }) : me.name;
     const col = body.color !== undefined ? color(body.color) : me.color;
+    if (name !== me.name) await ensureNameFree(env, me.family_id, name, me.id);
     await env.DB.batch([
       env.DB.prepare('UPDATE members SET name = ?, color = ? WHERE id = ?').bind(name, col, me.id),
       bumpRev(env, me.family_id),
@@ -120,7 +154,7 @@ export function registerFamilyRoutes(router) {
 
   router.on('DELETE', '/api/family/members/:id', async (req, env, { id }) => {
     const me = await requireMember(req, env);
-    if (!me.is_owner) throw new HttpError(403, 'Nur die Person, die die Familie angelegt hat, darf das');
+    if (!me.is_owner) throw new HttpError(403, OWNER_ONLY);
     if (id === me.id) throw new HttpError(400, 'Zum Verlassen „Familie verlassen“ nutzen');
     const target = await env.DB.prepare('SELECT id FROM members WHERE id = ? AND family_id = ?')
       .bind(id, me.family_id).first();
@@ -132,7 +166,7 @@ export function registerFamilyRoutes(router) {
   // Alles löschen (nur Ersteller:in). Fremdschlüssel mit ON DELETE CASCADE räumen auf.
   router.on('DELETE', '/api/family', async (req, env) => {
     const me = await requireMember(req, env);
-    if (!me.is_owner) throw new HttpError(403, 'Nur die Person, die die Familie angelegt hat, darf das');
+    if (!me.is_owner) throw new HttpError(403, OWNER_ONLY);
     await env.DB.prepare('DELETE FROM families WHERE id = ?').bind(me.family_id).run();
     return json({ ok: true }, 200, { 'set-cookie': clearCookie() });
   });
@@ -141,6 +175,84 @@ export function registerFamilyRoutes(router) {
     const me = await requireMember(req, env);
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(me.tokenHash).run();
     return json({ ok: true }, 200, { 'set-cookie': clearCookie() });
+  });
+
+  // Anmelden mit E-Mail und Passwort. Nach 5 Fehlversuchen 15 Minuten gesperrt.
+  router.on('POST', '/api/login', async (req, env) => {
+    const body = await readJson(req);
+    const wrong = new HttpError(401, 'E-Mail-Adresse oder Passwort ist falsch');
+    let email;
+    try { email = checkEmail(body.email); } catch { throw wrong; }
+    if (typeof body.password !== 'string' || body.password.length > 200) throw wrong;
+    const m = await env.DB.prepare('SELECT id, password_hash, failed_logins, locked_until FROM members WHERE email = ?').bind(email).first();
+    if (m?.locked_until && m.locked_until > Date.now()) {
+      throw new HttpError(429, `Zu viele Fehlversuche. Bitte in ${Math.ceil((m.locked_until - Date.now()) / 60000)} Minuten erneut versuchen.`);
+    }
+    if (!m || !(await verifyPassword(body.password, m.password_hash))) {
+      if (m) {
+        const failed = m.failed_logins + 1;
+        await env.DB.prepare('UPDATE members SET failed_logins = ?, locked_until = ? WHERE id = ?')
+          .bind(failed >= MAX_FAILED ? 0 : failed, failed >= MAX_FAILED ? Date.now() + LOCK_MINUTES * 60000 : null, m.id).run();
+      }
+      throw wrong;
+    }
+    await dropCurrentSession(req, env);
+    await env.DB.prepare('UPDATE members SET failed_logins = 0, locked_until = NULL WHERE id = ?').bind(m.id).run();
+    const cookie = await createSession(env, m.id);
+    return json({ ok: true }, 200, { 'set-cookie': cookie });
+  });
+
+  // E-Mail-Adresse und/oder Passwort ändern. Wer schon ein Passwort hat, muss es bestätigen.
+  router.on('PUT', '/api/me/credentials', async (req, env) => {
+    const me = await requireMember(req, env);
+    const acc = await loadAccount(env, me.id);
+    const body = await readJson(req);
+    if (acc.password_hash && !(await verifyPassword(String(body.currentPassword || ''), acc.password_hash))) {
+      throw new HttpError(403, 'Das aktuelle Passwort stimmt nicht');
+    }
+    const email = body.email !== undefined && body.email !== '' ? checkEmail(body.email) : acc.email;
+    if (!email) throw new HttpError(400, 'E-Mail fehlt');
+    if (email !== acc.email) await ensureEmailFree(env, email, me.id);
+    let hash = acc.password_hash;
+    if (body.newPassword) hash = await hashPassword(checkPassword(body.newPassword, 'Neues Passwort'));
+    if (!hash) throw new HttpError(400, 'Passwort fehlt');
+    const stmts = [env.DB.prepare('UPDATE members SET email = ?, password_hash = ? WHERE id = ?').bind(email, hash, me.id)];
+    // Neues Passwort: alle anderen Geräte abmelden.
+    if (hash !== acc.password_hash) stmts.push(env.DB.prepare('DELETE FROM sessions WHERE member_id = ? AND token_hash != ?').bind(me.id, me.tokenHash));
+    await env.DB.batch(stmts);
+    return json({ ok: true });
+  });
+
+  // Passwort vergessen: Die Ersteller:in der Familie erzeugt einen Einmal-Link (60 Minuten gültig).
+  router.on('POST', '/api/family/members/:id/reset-link', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    if (!me.is_owner) throw new HttpError(403, OWNER_ONLY);
+    const target = await env.DB.prepare('SELECT id FROM members WHERE id = ? AND family_id = ?').bind(id, me.family_id).first();
+    if (!target) throw new HttpError(404, 'Mitglied nicht gefunden');
+    const token = randomToken(24);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM device_links WHERE expires_at < ?').bind(Date.now()),
+      env.DB.prepare("INSERT INTO device_links (token_hash, member_id, expires_at, purpose) VALUES (?, ?, ?, 'reset')")
+        .bind(await sha256(token), id, Date.now() + RESET_LINK_MINUTES * 60000),
+    ]);
+    return json({ token, minutes: RESET_LINK_MINUTES });
+  });
+
+  router.on('POST', '/api/password-reset', async (req, env) => {
+    const body = await readJson(req);
+    const token = text(body.token, 'Link', { max: 100 });
+    const password = checkPassword(body.password, 'Neues Passwort');
+    const link = await env.DB.prepare("DELETE FROM device_links WHERE token_hash = ? AND purpose = 'reset' RETURNING member_id, expires_at")
+      .bind(await sha256(token)).first();
+    if (!link || link.expires_at < Date.now()) throw new HttpError(404, 'Link ungültig oder abgelaufen');
+    await env.DB.batch([
+      env.DB.prepare('UPDATE members SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?')
+        .bind(await hashPassword(password), link.member_id),
+      env.DB.prepare('DELETE FROM sessions WHERE member_id = ?').bind(link.member_id),
+    ]);
+    await dropCurrentSession(req, env);
+    const cookie = await createSession(env, link.member_id);
+    return json({ ok: true }, 200, { 'set-cookie': cookie });
   });
 
   // Einmal-Link, um dasselbe Mitglied auf einem weiteren Gerät anzumelden.
@@ -160,7 +272,7 @@ export function registerFamilyRoutes(router) {
     const token = text(body.token, 'Link', { max: 100 });
     const hash = await sha256(token);
     // Link wird beim Einlösen sofort gelöscht (nur einmal nutzbar).
-    const link = await env.DB.prepare('DELETE FROM device_links WHERE token_hash = ? RETURNING member_id, expires_at')
+    const link = await env.DB.prepare("DELETE FROM device_links WHERE token_hash = ? AND purpose = 'device' RETURNING member_id, expires_at")
       .bind(hash).first();
     if (!link || link.expires_at < Date.now()) throw new HttpError(404, 'Link ungültig oder abgelaufen');
     await dropCurrentSession(req, env);
