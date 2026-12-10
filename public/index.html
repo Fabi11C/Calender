@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Familienkalender</title>
+  <meta name="description" content="Gemeinsamer Kalender und Einkaufslisten für die Familie">
+  <meta name="theme-color" content="#2f6fde">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <header class="topbar" id="topbar" hidden>
+    <h1 id="title">Familienkalender</h1>
+    <div id="topbar-actions"></div>
+  </header>
+  <main id="view" aria-live="polite"><p class="loading">Lädt …</p></main>
+  <nav class="tabbar" id="tabbar" hidden>
+    <a href="#/kalender" data-tab="kalender"><span class="ico" aria-hidden="true">📅</span>Kalender</a>
+    <a href="#/einkauf" data-tab="einkauf"><span class="ico" aria-hidden="true">🛒</span>Einkauf</a>
+    <a href="#/angebote" data-tab="angebote"><span class="ico" aria-hidden="true">🏷️</span>Angebote</a>
+    <a href="#/familie" data-tab="familie"><span class="ico" aria-hidden="true">👪</span>Familie</a>
+  </nav>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="dialog"></dialog>
+</body>
+</html>

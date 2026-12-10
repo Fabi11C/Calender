@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "familienkalender",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "familienkalender",
+      // Beim Online-Stellen durch die echte ID ersetzen (siehe ANLEITUNG.md)
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Angebote einmal täglich abrufen (03:30 UTC = 04:30/05:30 Uhr deutscher Zeit)
+  "triggers": { "crons": ["30 3 * * *"] },
+  "vars": {
+    "OFFERS_API_BASE": "https://www.prijsprofeet.de/api/v1"
+  },
+  "observability": { "enabled": true }
+}
