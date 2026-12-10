@@ -430,6 +430,76 @@ test('Angebote: Markt wählen, Karten mit Bildern, Detail, Hinweis in der Einkau
   assert.deepEqual(errors, []);
 });
 
+test('Haushalt: Vorrat mit knappen Sachen, Fristen mit Erledigt und im Kalender', async () => {
+  await a.goto(w.base + '/#/haushalt/vorrat');
+  await a.getByRole('button', { name: 'Neu im Vorrat' }).click();
+  await a.getByLabel('Was?').fill('Nudeln');
+  await a.getByLabel('Wo?').fill('Keller');
+  await a.getByLabel('Menge').fill('2');
+  await a.getByLabel('Einheit').fill('Pck.');
+  await a.getByLabel('Knapp ab (optional)').fill('1');
+  await a.getByRole('button', { name: 'Hinzufügen' }).click();
+  await a.locator('.pantry', { hasText: 'Nudeln' }).waitFor();
+  await a.getByRole('button', { name: 'Nudeln eins weniger' }).click();
+  await a.locator('.pantry .badge.low', { hasText: 'knapp' }).waitFor();
+  await a.getByRole('button', { name: '🛒 Alle auf die Liste' }).click();
+  await a.waitForFunction(() => /gesetzt/.test(document.getElementById('toast').textContent));
+  await a.screenshot({ path: SHOTS + '5-vorrat.png' });
+
+  // Frist mit Vorlage, in 20 Tagen fällig
+  const due = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+  await a.getByRole('button', { name: /Fristen/ }).click();
+  await a.getByRole('button', { name: 'Neue Frist' }).click();
+  await a.getByRole('button', { name: '🚗 TÜV' }).click();
+  assert.equal(await a.getByLabel('Wiederholung').inputValue(), '24');
+  await a.getByLabel('Fällig am').fill(due);
+  await a.getByRole('button', { name: 'Hinzufügen' }).click();
+  await a.getByRole('heading', { name: 'Bald fällig (1)' }).waitFor();
+  await a.locator('.deadline', { hasText: 'in 20 Tagen' }).waitFor();
+  await a.screenshot({ path: SHOTS + '5-fristen.png' });
+  // Im Kalender (Liste) erscheint die Frist
+  await a.goto(w.base + '/#/kalender');
+  await a.getByRole('button', { name: 'Liste', exact: true }).click();
+  await a.locator('.xtra.deadline', { hasText: 'TÜV / HU' }).waitFor();
+  await a.getByRole('button', { name: 'Monat', exact: true }).click();
+  // Erledigt → rückt 2 Jahre weiter
+  await a.goto(w.base + '/#/haushalt/fristen');
+  await a.getByRole('button', { name: '✓ Erledigt' }).click();
+  await a.locator('dialog').getByRole('button', { name: 'Erledigt' }).click();
+  await a.waitForFunction(() => /Nächste Frist/.test(document.getElementById('toast').textContent));
+  await a.getByRole('heading', { name: 'Später' }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('Offline: Einkaufsliste funktioniert ohne Netz und gleicht danach ab', async () => {
+  await a.goto(w.base + '/#/einkauf');
+  await a.locator('.item', { hasText: 'Butter' }).first().waitFor();
+  await phoneA.setOffline(true);
+  await a.getByLabel('Artikel', { exact: true }).fill('Offline-Brot, 2 Offline-Eier');
+  await a.getByRole('button', { name: 'Hinzufügen' }).click();
+  await a.locator('.item.pending', { hasText: 'Offline-Brot' }).waitFor();
+  await a.getByText('Keine Verbindung.').waitFor();
+  await a.getByLabel('Butter abhaken').first().check();
+  await a.getByText(/2 Änderungen warten/).waitFor();
+  // App komplett neu laden – ohne Netz (App aus dem Zwischenspeicher, Liste vom Gerät)
+  await a.reload();
+  await a.locator('.item.pending', { hasText: 'Offline-Eier' }).waitFor({ timeout: 15000 });
+  assert.match(await a.locator('.item', { hasText: 'Offline-Eier' }).innerText(), /2/);
+  await a.screenshot({ path: SHOTS + '2-offline.png' });
+  // Wieder online: alles wird übertragen, Handy B sieht es
+  await phoneA.setOffline(false);
+  await a.waitForFunction(() => !document.querySelector('.item.pending') && !/warten/.test(document.body.innerText), null, { timeout: 20000 });
+  await b.goto(w.base + '/#/einkauf');
+  await b.locator('.item', { hasText: 'Offline-Brot' }).waitFor({ timeout: 10000 });
+  const bItems = await b.evaluate(() => fetch('/api/lists').then((r) => r.json()).then(async ({ lists }) => {
+    const l = lists.find((x) => x.name === 'Einkaufsliste');
+    return (await (await fetch(`/api/lists/${l.id}/items`)).json()).items;
+  }));
+  assert.equal(bItems.filter((i) => i.name === 'Offline-Brot').length, 1, 'genau einmal angelegt');
+  assert.equal(bItems.find((i) => i.name === 'Butter' && i.checked) !== undefined, true, 'Abhaken kam an');
+  assert.deepEqual(errors.filter((e) => !/Failed to fetch|ERR_INTERNET_DISCONNECTED|NetworkError/.test(e)), []);
+});
+
 test('Sicherheits-Header sind gesetzt', async () => {
   const r = await fetch(w.base + '/');
   assert.match(r.headers.get('content-security-policy') || '', /default-src 'self'/);

@@ -6,7 +6,8 @@ const EXTRAS = 'fk:calExtras';
 
 // Welche Zusatzinfos der Kalender zeigt (pro Gerät).
 function extrasSettings() {
-  try { return { holiday: true, special: true, school: true, ...JSON.parse(localStorage.getItem(EXTRAS) || '{}') }; } catch { return { holiday: true, special: true, school: true }; }
+  const d = { holiday: true, special: true, school: true, deadline: true };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(EXTRAS) || '{}') }; } catch { return d; }
 }
 const shortDate = (s) => parseYmd(s).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
 const NO_COLOR = '#8a94a6';
@@ -50,7 +51,7 @@ export async function calendarView(root) {
   let listDays = 60;
   let filter = null; // Mitglied-ID oder null für alle
   let events = [];
-  let extras = { holidays: [], schoolHolidays: [], schoolHolidaysSource: null };
+  let extras = { holidays: [], schoolHolidays: [], deadlines: [], schoolHolidaysSource: null };
   let show = extrasSettings();
   let range = null;
 
@@ -86,12 +87,14 @@ export async function calendarView(root) {
     return {
       days: extras.holidays.filter((x) => x.date === day && ((x.type === 'holiday' && show.holiday) || (x.type === 'special' && show.special))),
       school: show.school ? extras.schoolHolidays.find((x) => x.start <= day && x.end >= day) : null,
+      deadlines: show.deadline ? (extras.deadlines || []).filter((x) => x.dueDate === day) : [],
     };
   }
 
   function extraLines(day, { schoolAlways = true } = {}) {
-    const { days, school } = extrasOn(day);
+    const { days, school, deadlines } = extrasOn(day);
     return [
+      ...deadlines.map((x) => h('a', { class: 'xtra deadline', href: '#/haushalt/fristen' }, '📌 ', h('strong', {}, x.title), ' · Frist')),
       ...days.map((x) => h('div', { class: 'xtra ' + x.type },
         x.type === 'holiday' ? '🎉 ' : '⭐ ', h('strong', {}, x.name), x.type === 'holiday' ? ' · Feiertag' : '',
         x.note ? h('div', { class: 'small muted' }, x.note) : null)),
@@ -109,12 +112,13 @@ export async function calendarView(root) {
     openDialog('Im Kalender anzeigen', h('div', { class: 'stack' },
       box('holiday', '🎉 Gesetzliche Feiertage (Bayern)', 'Mariä Himmelfahrt gilt nur in Gemeinden mit überwiegend katholischer Bevölkerung.'),
       box('school', '🏫 Schulferien (Bayern)', src?.error ? `Gerade nicht abrufbar: ${src.error}` : null),
+      box('deadline', '📌 Fristen aus „Haushalt“', null),
       box('special', '⭐ Besondere Tage', 'Muttertag, Fasching, Ostersonntag, Advent, Nikolaus, Heiligabend, Silvester, Zeitumstellung …'),
       h('p', { class: 'source' }, 'Schulferien: ', h('a', { href: 'https://www.openholidaysapi.org', target: '_blank', rel: 'noopener' }, 'OpenHolidays API'),
         ' (Lizenz ODbL). Feiertage werden in der App berechnet. Die Einstellung gilt für dieses Gerät.')), {
       submitLabel: 'Übernehmen',
       onSubmit: (fd) => {
-        show = { holiday: fd.has('holiday'), special: fd.has('special'), school: fd.has('school') };
+        show = { holiday: fd.has('holiday'), special: fd.has('special'), school: fd.has('school'), deadline: fd.has('deadline') };
         localStorage.setItem(EXTRAS, JSON.stringify(show));
         render();
       },
@@ -145,14 +149,15 @@ export async function calendarView(root) {
     for (let i = 0; i < 42; i++) {
       const day = addDays(range.from, i);
       const evs = eventsOn(day);
-      const { days: xdays, school } = extrasOn(day);
+      const { days: xdays, school, deadlines: dls } = extrasOn(day);
       const isHoliday = xdays.some((x) => x.type === 'holiday');
       const cls = ['day', parseYmd(day).getMonth() !== month && 'other', day === today && 'today', day === selected && 'selected',
         isHoliday && 'holiday', school && 'school'].filter(Boolean).join(' ');
       const label = parseYmd(day).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
-        + xdays.map((x) => `, ${x.name}`).join('') + (school ? `, ${school.name}` : '')
+        + xdays.map((x) => `, ${x.name}`).join('') + dls.map((x) => `, Frist: ${x.title}`).join('') + (school ? `, ${school.name}` : '')
         + (evs.length ? `, ${evs.length} Termin${evs.length > 1 ? 'e' : ''}` : '');
-      const labels = xdays.map((x) => h('span', { class: 'ev ' + (x.type === 'holiday' ? 'hol' : 'spec') }, x.name));
+      const labels = [...xdays.map((x) => h('span', { class: 'ev ' + (x.type === 'holiday' ? 'hol' : 'spec') }, x.name)),
+        ...dls.map((x) => h('span', { class: 'ev dl' }, '📌 ' + x.title))];
       const room = Math.max(0, 3 - labels.length);
       grid.append(h('button', { class: cls, type: 'button', 'aria-label': label, onclick: () => { selected = day; render(); } },
         h('span', { class: 'num' }, parseYmd(day).getDate()),
@@ -190,6 +195,7 @@ export async function calendarView(root) {
     const xdays = new Set();
     for (const x of extras.holidays) if (x.date >= range.from && x.date <= range.to) xdays.add(x.date);
     for (const x of extras.schoolHolidays) xdays.add(x.start < range.from ? range.from : x.start);
+    for (const x of extras.deadlines || []) xdays.add(x.dueDate);
     const days = [...new Set([...groups.keys(), ...[...xdays].filter((d) => d <= range.to && extraLines(d, { schoolAlways: false }).length)])].sort();
     return [
       h('div', { class: 'agenda' },

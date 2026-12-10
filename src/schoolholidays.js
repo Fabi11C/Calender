@@ -4,6 +4,7 @@ import { json, HttpError } from './http.js';
 import { requireMember } from './auth.js';
 import { isDate, toDays, addDays } from './recurrence.js';
 import { holidaysBetween } from './holidays.js';
+import { deadlinesBetween } from './household.js';
 
 const DAY = 86400000;
 const REFRESH_EVERY = 7 * DAY;
@@ -55,7 +56,7 @@ export async function refreshSchoolHolidays(env, { now = Date.now(), force = fal
 export function registerExtrasRoutes(router) {
   // Feiertage, besondere Tage und Schulferien für einen Zeitraum.
   router.on('GET', '/api/calendar-extras', async (req, env, _p, _ctx, url) => {
-    await requireMember(req, env);
+    const me = await requireMember(req, env);
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
     if (!isDate(from) || !isDate(to) || to < from || toDays(to) - toDays(from) > 400) throw new HttpError(400, 'Ungültiger Zeitraum');
@@ -68,6 +69,7 @@ export function registerExtrasRoutes(router) {
     return json({
       region: r,
       holidays: holidaysBetween(from, to),
+      deadlines: await deadlinesBetween(env, me.family_id, from, to),
       schoolHolidays: results.map((x) => ({ start: x.start_date, end: x.end_date, name: x.name })),
       schoolHolidaysSource: { name: 'OpenHolidays API', url: 'https://www.openholidaysapi.org', license: 'ODbL', updated: src?.fetched_at || null, error: src?.fetched_at ? null : src?.last_error || null },
     });

@@ -3,28 +3,78 @@ import { api, h, setTitle, openDialog, confirmDialog, showError, watchChanges, s
 import { getMarkets } from '../markets.js';
 import { productImage, showDetail } from './offers.js';
 import { parseItems, parseItem, itemKey } from '../parse.js';
+import { isNetworkError, saveCache, readCache, outbox, enqueue, flush, applyPending, newClientId, dropPendingAdd } from '../offline.js';
 
 const LAST = 'fk:lastList';
 
 export async function listsView(root, [listId]) {
   let lists = [];
   let current = null;
-  let items = [];
+  let items = [];          // angezeigte Artikel (Server-Stand + wartende Änderungen)
+  let serverItems = [];    // zuletzt vom Server geladener Stand
   let suggestions = [];
+  let offline = false;     // letzte Verbindung fehlgeschlagen
+
+  // Holt Daten vom Server; ohne Netz den zuletzt gespeicherten Stand.
+  async function fetchCached(path, key, pick) {
+    try {
+      const value = pick(await api('GET', path));
+      saveCache(key, value);
+      offline = false;
+      return value;
+    } catch (e) {
+      if (!isNetworkError(e)) throw e;
+      offline = true;
+      const cached = readCache(key);
+      if (cached === null) throw e;
+      return cached;
+    }
+  }
 
   async function loadLists() {
-    lists = (await api('GET', '/api/lists')).lists;
+    lists = await fetchCached('/api/lists', 'lists', (d) => d.lists);
     const wanted = listId || localStorage.getItem(LAST);
     current = lists.find((l) => l.id === wanted) || lists[0] || null;
     // Nur die sichtbare Ansicht merkt sich die Liste (eine verlassene könnte sonst noch nachträglich schreiben).
     if (current && root.isConnected) localStorage.setItem(LAST, current.id);
   }
   async function loadItems() {
-    items = current ? (await api('GET', `/api/lists/${current.id}/items?markets=${encodeURIComponent(getMarkets().join(','))}`)).items : [];
+    serverItems = current
+      ? await fetchCached(`/api/lists/${current.id}/items?markets=${encodeURIComponent(getMarkets().join(','))}`, 'items:' + current.id, (d) => d.items)
+      : [];
+    items = current ? applyPending(current.id, serverItems) : [];
   }
 
   async function loadSuggestions() {
-    try { suggestions = (await api('GET', '/api/items/suggestions')).suggestions; } catch { suggestions = []; }
+    try { suggestions = await fetchCached('/api/items/suggestions', 'suggestions', (d) => d.suggestions); } catch { suggestions = []; }
+  }
+
+  // Änderung an Artikeln: sofort anzeigen, in die Warteschlange legen, übertragen sobald möglich.
+  async function change(op) {
+    enqueue(op);
+    items = applyPending(current.id, serverItems);
+    render();
+    await sync();
+  }
+
+  let syncing = false;
+  async function sync() {
+    if (syncing) return;
+    syncing = true;
+    try {
+      const ok = await flush();
+      if (ok) {
+        await syncRev();
+        await Promise.all([loadLists().then(loadItems), loadSuggestions()]);
+      } else {
+        offline = true;
+      }
+    } catch (e) {
+      if (!isNetworkError(e)) showError(e);
+    } finally {
+      syncing = false;
+    }
+    if (root.isConnected && !document.getElementById('dialog').open) render();
   }
 
   async function mutate(fn) {
@@ -61,10 +111,15 @@ export async function listsView(root, [listId]) {
   const editItem = (it) => openDialog('Artikel bearbeiten', h('div', {},
     h('div', { class: 'field' }, h('label', { for: 'in' }, 'Artikel'), h('input', { id: 'in', name: 'name', value: it.name, required: true, maxlength: 100 })),
     h('div', { class: 'field' }, h('label', { for: 'iq' }, 'Menge'), h('input', { id: 'iq', name: 'quantity', value: it.quantity, maxlength: 30, placeholder: 'z. B. 2 oder 500 g' }))), {
-    onSubmit: async (fd) => mutate(() => api('PATCH', '/api/items/' + it.id, { name: fd.get('name'), quantity: fd.get('quantity') })),
+    onSubmit: async (fd) => { change({ type: 'patch', itemId: it.id, body: { name: fd.get('name'), quantity: fd.get('quantity') } }); },
     extraButtons: [h('button', { type: 'button', class: 'danger', onclick: async () => {
       document.getElementById('dialog').close();
-      await mutate(() => api('DELETE', '/api/items/' + it.id));
+      if (it.id.startsWith('tmp-')) {
+        dropPendingAdd(it.clientId);
+        items = applyPending(current.id, serverItems);
+        return render();
+      }
+      await change({ type: 'delete', itemId: it.id });
     } }, 'Löschen')],
   });
 
@@ -85,9 +140,9 @@ export async function listsView(root, [listId]) {
     cb.addEventListener('change', () => {
       it.checked = cb.checked;
       li.classList.toggle('checked', it.checked);
-      mutate(() => api('PATCH', '/api/items/' + it.id, { checked: cb.checked }));
+      change({ type: 'patch', itemId: it.id, body: { checked: cb.checked } });
     });
-    const li = h('li', { class: 'item' + (it.checked ? ' checked' : '') },
+    const li = h('li', { class: 'item' + (it.checked ? ' checked' : '') + (it.pending ? ' pending' : '') },
       cb,
       h('div', { class: 'grow', role: 'button', tabindex: 0, onclick: () => editItem(it), onkeydown: (e) => e.key === 'Enter' && editItem(it) },
         h('div', { class: 'row' }, h('span', { class: 'name grow' }, it.name), it.quantity ? h('span', { class: 'qty' }, it.quantity) : null),
@@ -98,6 +153,7 @@ export async function listsView(root, [listId]) {
 
   // Das Eingabefeld bleibt bestehen; neu gezeichnet werden nur Listen-Reiter und Artikel.
   const chipsEl = h('div', { class: 'chips', role: 'tablist' });
+  const statusEl = h('div', {});
   const itemsEl = h('div', {});
   const nameIn = h('input', { name: 'name', placeholder: 'Milch, 2 Butter, …', required: true, maxlength: 500, autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Artikel' });
   const qtyIn = h('input', { name: 'quantity', placeholder: 'Menge', maxlength: 30, autocomplete: 'off', 'aria-label': 'Menge' });
@@ -108,8 +164,9 @@ export async function listsView(root, [listId]) {
   // Mehrere Artikel auf einmal: „Milch, 2 Butter, Brot“ → drei Einträge mit Mengen.
   async function addItems(parsed) {
     if (!parsed.length || !current) return;
-    if (parsed.length === 1) await mutate(() => api('POST', `/api/lists/${current.id}/items`, parsed[0]));
-    else await mutate(() => api('POST', `/api/lists/${current.id}/items/bulk`, { items: parsed }));
+    const withIds = parsed.map((p) => ({ ...p, clientId: newClientId() }));
+    if (withIds.length === 1) await change({ type: 'add', listId: current.id, ...withIds[0] });
+    else await change({ type: 'bulk', listId: current.id, items: withIds });
   }
 
   form.addEventListener('submit', async (e) => {
@@ -188,7 +245,14 @@ export async function listsView(root, [listId]) {
         onclick: () => { location.hash = '#/einkauf/' + l.id; },
       }, l.name, l.open ? ` (${l.open})` : '')),
       h('button', { onclick: newList, 'aria-label': 'Neue Liste' }, '＋ Liste'));
-    if (!root.contains(chipsEl)) fill(root, chipsEl, formCard, itemsEl);
+    const pending = outbox().length;
+    fill(statusEl, offline || pending
+      ? h('div', { class: 'banner ' + (offline ? 'warn' : ''), role: 'status' },
+        offline ? '📴 Keine Verbindung. ' : '⏳ ',
+        pending ? `${pending} ${pending === 1 ? 'Änderung wartet' : 'Änderungen warten'} auf Übertragung.` : 'Du siehst den zuletzt geladenen Stand.',
+        offline ? ' Sobald wieder Netz da ist, wird alles abgeglichen.' : '')
+      : null);
+    if (!root.contains(chipsEl)) fill(root, statusEl, chipsEl, formCard, itemsEl);
     formCard.hidden = !current;
     renderSuggestions();
     if (!current) return fill(itemsEl, h('p', { class: 'empty' }, 'Noch keine Liste. Lege eine an.'));
@@ -201,7 +265,7 @@ export async function listsView(root, [listId]) {
         open.length ? h('ul', { class: 'list' }, open.map(itemRow)) : h('p', { class: 'empty' }, items.length ? 'Alles erledigt! 🎉' : 'Die Liste ist leer.')),
       done.length ? h('div', { class: 'card' },
         h('div', { class: 'row' }, h('h2', { class: 'grow' }, `Erledigt (${done.length})`),
-          h('button', { class: 'small', onclick: () => mutate(() => api('POST', `/api/lists/${current.id}/clear-checked`)) }, 'Entfernen')),
+          h('button', { class: 'small', onclick: () => change({ type: 'clearChecked', listId: current.id }) }, 'Entfernen')),
         h('ul', { class: 'list' }, done.map(itemRow))) : null,
       hasDeals ? h('p', { class: 'source' }, 'Angebote über ', h('a', { href: 'https://www.prijsprofeet.de', target: '_blank', rel: 'noopener' }, 'PrijsProfeet'),
         '. Preise ohne Gewähr, bitte im Markt prüfen.') : null,
@@ -209,6 +273,7 @@ export async function listsView(root, [listId]) {
   }
 
   async function refresh() {
+    if (outbox().length) return sync();
     await Promise.all([loadLists().then(loadItems), loadSuggestions()]);
     // Verlassene Ansicht oder offener Dialog: nicht neu zeichnen.
     if (!root.isConnected || document.getElementById('dialog').open) return;
@@ -218,6 +283,12 @@ export async function listsView(root, [listId]) {
   await Promise.all([loadLists().then(loadItems), loadSuggestions()]);
   render();
   watchChanges(refresh, root);
+  // Ohne Netz: alle 5 s und beim Wiederverbinden erneut übertragen.
+  const retry = setInterval(() => { if (outbox().length || offline) sync(); }, 5000);
+  const onOnline = () => sync();
+  window.addEventListener('online', onOnline);
+  if (outbox().length) sync();
+  return { cleanup: () => { clearInterval(retry); window.removeEventListener('online', onOnline); } };
 }
 
 function today() {

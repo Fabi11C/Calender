@@ -7,6 +7,7 @@ const views = {
   kalender: () => import('./views/calendar.js').then((m) => m.calendarView),
   einkauf: () => import('./views/lists.js').then((m) => m.listsView),
   angebote: () => import('./views/offers.js').then((m) => m.offersView),
+  haushalt: () => import('./views/household.js').then((m) => m.householdView),
   familie: async () => familyView,
 };
 

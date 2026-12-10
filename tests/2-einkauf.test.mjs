@@ -123,3 +123,25 @@ test('Familien sind getrennt: Vorschläge und Mehrfach-Eingabe', async () => {
   assert.equal((await a.get('/api/items/suggestions')).data.suggestions.length, 1, 'B kann A nichts löschen');
   assert.equal((await new Client(w.base).get('/api/items/suggestions')).status, 401);
 });
+
+test('Offline-Modus: doppelt gesendete Artikel entstehen nur einmal', async () => {
+  const a = await makeFamily(w.base);
+  const id = (await a.get('/api/lists')).data.lists[0].id;
+  const first = await a.post(`/api/lists/${id}/items`, { name: 'Milch', clientId: 'tmp-abcdef12' });
+  const again = await a.post(`/api/lists/${id}/items`, { name: 'Milch', clientId: 'tmp-abcdef12' });
+  assert.equal(first.status, 201);
+  assert.equal(again.status, 200);
+  assert.equal(again.data.id, first.data.id);
+  assert.equal(first.data.clientId, 'tmp-abcdef12');
+  const bulk1 = await a.post(`/api/lists/${id}/items/bulk`, { items: [{ name: 'Brot', clientId: 'tmp-brot0001' }, { name: 'Eier', clientId: 'tmp-eier0001' }] });
+  const bulk2 = await a.post(`/api/lists/${id}/items/bulk`, { items: [{ name: 'Brot', clientId: 'tmp-brot0001' }, { name: 'Käse', clientId: 'tmp-kaese001' }] });
+  assert.equal(bulk1.data.items.length, 2);
+  assert.deepEqual(bulk2.data.items.map((i) => i.name), ['Käse']);
+  const names = (await a.get(`/api/lists/${id}/items`)).data.items.map((i) => i.name).sort();
+  assert.deepEqual(names, ['Brot', 'Eier', 'Käse', 'Milch']);
+  assert.equal((await a.post(`/api/lists/${id}/items`, { name: 'X', clientId: 'kurz' })).status, 400);
+  // Kennungen einer anderen Familie stören nicht
+  const b = await makeFamily(w.base);
+  const bList = (await b.get('/api/lists')).data.lists[0].id;
+  assert.equal((await b.post(`/api/lists/${bList}/items`, { name: 'Milch', clientId: 'tmp-abcdef12' })).status, 201);
+});

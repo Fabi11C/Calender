@@ -83,3 +83,13 @@ export function occurrences(event, from, to) {
 export function isOccurrence(event, date) {
   return occurrences(event, date, date).some((d) => d === date);
 }
+
+// Monate addieren; gibt es den Tag im Zielmonat nicht, wird der letzte Tag genommen (31.1. + 1 Monat = 28./29.2.).
+export function addMonths(s, n) {
+  const [y, m, d] = s.split('-').map(Number);
+  const months = m - 1 + n;
+  const yy = y + Math.floor(months / 12);
+  const mm = ((months % 12) + 12) % 12;
+  const last = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(yy, mm, Math.min(d, last))).toISOString().slice(0, 10);
+}

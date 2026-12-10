@@ -33,8 +33,15 @@ async function ownList(env, me, id) {
   return list;
 }
 
+// Kennung vom Gerät (Offline-Modus): gleiche Kennung = derselbe Artikel, auch wenn er zweimal gesendet wird.
+function clientId(v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v !== 'string' || !/^[\w-]{8,64}$/.test(v)) throw new HttpError(400, 'Ungültige Kennung');
+  return v;
+}
+
 function itemOut(i) {
-  return { id: i.id, listId: i.list_id, name: i.name, quantity: i.quantity, checked: !!i.checked, updatedAt: i.updated_at };
+  return { id: i.id, listId: i.list_id, name: i.name, quantity: i.quantity, checked: !!i.checked, updatedAt: i.updated_at, clientId: i.client_id || null };
 }
 
 export function createDefaultList(env, familyId) {
@@ -113,13 +120,18 @@ export function registerListRoutes(router) {
     const body = await readJson(req);
     const name = text(body.name, 'Artikel', { max: 100 });
     const quantity = text(body.quantity, 'Menge', { max: 30, required: false });
+    const cid = clientId(body.clientId);
+    if (cid) {
+      const existing = await env.DB.prepare('SELECT * FROM shopping_items WHERE family_id = ? AND client_id = ?').bind(me.family_id, cid).first();
+      if (existing) return json(itemOut(existing), 200);
+    }
     const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM shopping_items WHERE list_id = ?').bind(id).first('n');
     if (count >= MAX_ITEMS) throw new HttpError(400, 'Die Liste ist voll');
     const now = Date.now();
-    const item = { id: newId(), list_id: id, name, quantity, checked: 0, updated_at: now };
+    const item = { id: newId(), list_id: id, name, quantity, checked: 0, updated_at: now, client_id: cid };
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO shopping_items (id, list_id, family_id, name, quantity, checked, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
-        .bind(item.id, id, me.family_id, name, quantity, now, now),
+      env.DB.prepare('INSERT INTO shopping_items (id, list_id, family_id, name, quantity, checked, created_at, updated_at, client_id) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)')
+        .bind(item.id, id, me.family_id, name, quantity, now, now, cid),
       rememberItem(env, me.family_id, name, quantity, now),
       bumpRev(env, me.family_id),
     ]);
@@ -132,18 +144,29 @@ export function registerListRoutes(router) {
     await ownList(env, me, id);
     const body = await readJson(req);
     if (!Array.isArray(body.items) || !body.items.length || body.items.length > 50) throw new HttpError(400, '1 bis 50 Artikel erwartet');
-    const parsed = body.items.map((it) => ({
+    let parsed = body.items.map((it) => ({
       name: text(it?.name, 'Artikel', { max: 100 }),
       quantity: text(it?.quantity, 'Menge', { max: 30, required: false }),
+      clientId: clientId(it?.clientId),
     }));
+    // Bereits angekommene Artikel (gleiche Kennung) nicht noch einmal anlegen.
+    const cids = parsed.map((p) => p.clientId).filter(Boolean);
+    if (cids.length) {
+      const { results } = await env.DB.prepare(
+        `SELECT client_id FROM shopping_items WHERE family_id = ? AND client_id IN (${cids.map(() => '?').join(',')})`,
+      ).bind(me.family_id, ...cids).all();
+      const seen = new Set(results.map((r) => r.client_id));
+      parsed = parsed.filter((p) => !p.clientId || !seen.has(p.clientId));
+      if (!parsed.length) return json({ items: [] }, 200);
+    }
     const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM shopping_items WHERE list_id = ?').bind(id).first('n');
     if (count + parsed.length > MAX_ITEMS) throw new HttpError(400, 'Die Liste ist voll');
     const now = Date.now();
-    const created = parsed.map((p, i) => ({ id: newId(), list_id: id, name: p.name, quantity: p.quantity, checked: 0, updated_at: now + i }));
+    const created = parsed.map((p, i) => ({ id: newId(), list_id: id, name: p.name, quantity: p.quantity, checked: 0, updated_at: now + i, client_id: p.clientId }));
     await env.DB.batch([
       ...created.flatMap((c) => [
-        env.DB.prepare('INSERT INTO shopping_items (id, list_id, family_id, name, quantity, checked, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
-          .bind(c.id, id, me.family_id, c.name, c.quantity, c.updated_at, c.updated_at),
+        env.DB.prepare('INSERT INTO shopping_items (id, list_id, family_id, name, quantity, checked, created_at, updated_at, client_id) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)')
+          .bind(c.id, id, me.family_id, c.name, c.quantity, c.updated_at, c.updated_at, c.client_id),
         rememberItem(env, me.family_id, c.name, c.quantity, c.updated_at),
       ]),
       pruneHistory(env, me.family_id),

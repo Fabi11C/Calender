@@ -131,6 +131,15 @@ Die Schulferien kommen von der freien [OpenHolidays API](https://www.openholiday
 - **Diktieren:** Auf der Handy-Tastatur das Mikrofon antippen und „Milch, Butter, Brot“ sagen.
 - **Vorschläge aufräumen:** ⋯ oben rechts → **Vorschläge verwalten**.
 
+## Haushalt: Vorrat und Fristen
+
+- **Vorrat:** Unter 🏠 **Haushalt → Vorrat** trägst du mit ＋ ein, was ihr da habt, zum Beispiel „Nudeln, Keller, 3 Pck., knapp ab 1“. Mit − und + zählst du mit. Wird etwas knapp, erscheint oben **„🛒 Alle auf die Liste“**.
+- **Fristen:** Unter **Haushalt → Fristen** gibt es Vorlagen für TÜV, Reisepass, Versicherung und mehr. Ab der Vorwarnzeit stehen sie unter „Bald fällig“, mit roter Zahl am Reiter. **✓ Erledigt** setzt wiederkehrende Fristen automatisch auf den nächsten Termin.
+
+## Ohne Netz einkaufen
+
+Im Supermarkt ohne Empfang kannst du ganz normal abhaken und Artikel hinzufügen. Oben steht dann „Keine Verbindung“, wartende Einträge haben ein ⏳. Sobald wieder Netz da ist, gleicht die App alles ab. Die App öffnet sich auch ohne Netz, sie zeigt dann den zuletzt geladenen Stand.
+
 ## Später: Änderungen hochladen
 
 Nach jeder Änderung am Code genügt:

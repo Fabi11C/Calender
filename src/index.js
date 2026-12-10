@@ -7,6 +7,7 @@ import { registerEventRoutes } from './events.js';
 import { registerOfferRoutes, enrichItemsWithOffers, scheduledRefresh } from './offers/index.js';
 import { setItemEnricher } from './lists.js';
 import { registerExtrasRoutes, refreshSchoolHolidays } from './schoolholidays.js';
+import { registerHouseholdRoutes } from './household.js';
 
 const router = new Router();
 registerFamilyRoutes(router);
@@ -14,6 +15,7 @@ registerListRoutes(router);
 registerEventRoutes(router);
 registerOfferRoutes(router);
 registerExtrasRoutes(router);
+registerHouseholdRoutes(router);
 setItemEnricher(enrichItemsWithOffers);
 
 async function handleApi(request, env, ctx) {

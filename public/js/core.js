@@ -1,4 +1,5 @@
 // Gemeinsame Hilfsfunktionen der Oberfläche.
+import { saveCache, readCache, clearCache } from './offline.js';
 
 export const state = { me: null, family: null, members: [] };
 
@@ -6,13 +7,18 @@ export async function loadMe() {
   try {
     const data = await api('GET', '/api/me');
     Object.assign(state, data);
+    saveCache('me', data);
     return true;
   } catch (e) {
     if (e.status === 401) {
       state.me = state.family = null;
       state.members = [];
+      clearCache(); // abgemeldet: gespeicherte Daten dieses Geräts entfernen
       return false;
     }
+    // Ohne Netz mit dem zuletzt bekannten Profil weitermachen (Offline-Modus).
+    const cached = e.status === 0 ? readCache('me') : null;
+    if (cached) { Object.assign(state, cached); return true; }
     throw e;
   }
 }
@@ -219,6 +225,7 @@ export function fill(el, ...children) {
 
 // Anmeldestatus neu prüfen und zur angegebenen Ansicht wechseln (ohne Seite neu zu laden).
 export function restart(hash = '#/kalender') {
+  clearCache(); // Konto gewechselt oder abgemeldet: gespeicherte Offline-Daten verwerfen
   state.me = state.family = null;
   state.members = [];
   if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
