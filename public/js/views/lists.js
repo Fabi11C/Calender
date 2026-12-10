@@ -2,6 +2,7 @@
 import { api, h, setTitle, openDialog, confirmDialog, showError, watchChanges, syncRev, euro, fmtDate, fill } from '../core.js';
 import { getMarkets } from '../markets.js';
 import { productImage, showDetail } from './offers.js';
+import { parseItems, parseItem, itemKey } from '../parse.js';
 
 const LAST = 'fk:lastList';
 
@@ -9,23 +10,28 @@ export async function listsView(root, [listId]) {
   let lists = [];
   let current = null;
   let items = [];
+  let suggestions = [];
 
   async function loadLists() {
     lists = (await api('GET', '/api/lists')).lists;
     const wanted = listId || localStorage.getItem(LAST);
     current = lists.find((l) => l.id === wanted) || lists[0] || null;
-    if (current) localStorage.setItem(LAST, current.id);
+    // Nur die sichtbare Ansicht merkt sich die Liste (eine verlassene könnte sonst noch nachträglich schreiben).
+    if (current && root.isConnected) localStorage.setItem(LAST, current.id);
   }
   async function loadItems() {
     items = current ? (await api('GET', `/api/lists/${current.id}/items?markets=${encodeURIComponent(getMarkets().join(','))}`)).items : [];
+  }
+
+  async function loadSuggestions() {
+    try { suggestions = (await api('GET', '/api/items/suggestions')).suggestions; } catch { suggestions = []; }
   }
 
   async function mutate(fn) {
     try {
       await fn();
       await syncRev();
-      await loadLists();
-      await loadItems();
+      await Promise.all([loadLists().then(loadItems), loadSuggestions()]);
       render();
     } catch (e) { showError(e); await refresh(); }
   }
@@ -40,8 +46,9 @@ export async function listsView(root, [listId]) {
     },
   });
 
-  const listMenu = () => openDialog('Liste bearbeiten', h('div', { class: 'field' },
-    h('label', { for: 'lr' }, 'Name'), h('input', { id: 'lr', name: 'name', required: true, maxlength: 60, value: current.name })), {
+  const listMenu = () => openDialog('Liste bearbeiten', h('div', {},
+    h('div', { class: 'field' }, h('label', { for: 'lr' }, 'Name'), h('input', { id: 'lr', name: 'name', required: true, maxlength: 60, value: current.name })),
+    h('div', { class: 'field' }, h('button', { type: 'button', class: 'full', onclick: () => manageSuggestions() }, 'Vorschläge verwalten'))), {
     onSubmit: async (fd) => mutate(() => api('PATCH', `/api/lists/${current.id}`, { name: fd.get('name') })),
     extraButtons: [h('button', { type: 'button', class: 'danger', onclick: async () => {
       if (!(await confirmDialog(`„${current.name}“ löschen?`, 'Die Liste und alle Artikel darin werden gelöscht.'))) return;
@@ -92,18 +99,86 @@ export async function listsView(root, [listId]) {
   // Das Eingabefeld bleibt bestehen; neu gezeichnet werden nur Listen-Reiter und Artikel.
   const chipsEl = h('div', { class: 'chips', role: 'tablist' });
   const itemsEl = h('div', {});
-  const nameIn = h('input', { name: 'name', placeholder: 'Artikel hinzufügen …', required: true, maxlength: 100, autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Artikel' });
+  const nameIn = h('input', { name: 'name', placeholder: 'Milch, 2 Butter, …', required: true, maxlength: 500, autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Artikel' });
   const qtyIn = h('input', { name: 'quantity', placeholder: 'Menge', maxlength: 30, autocomplete: 'off', 'aria-label': 'Menge' });
   const form = h('form', { class: 'additem' }, nameIn, qtyIn, h('button', { type: 'submit', class: 'primary', 'aria-label': 'Hinzufügen' }, '＋'));
-  const formCard = h('div', { class: 'card' }, form);
+  const suggestEl = h('div', { class: 'suggest', 'aria-label': 'Vorschläge' });
+  const formCard = h('div', { class: 'card' }, form, suggestEl);
+
+  // Mehrere Artikel auf einmal: „Milch, 2 Butter, Brot“ → drei Einträge mit Mengen.
+  async function addItems(parsed) {
+    if (!parsed.length || !current) return;
+    if (parsed.length === 1) await mutate(() => api('POST', `/api/lists/${current.id}/items`, parsed[0]));
+    else await mutate(() => api('POST', `/api/lists/${current.id}/items/bulk`, { items: parsed }));
+  }
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!nameIn.value.trim() || !current) return;
-    const body = { name: nameIn.value, quantity: qtyIn.value };
+    const parsed = parseItems(nameIn.value);
+    if (!parsed.length || !current) return;
+    if (parsed.length === 1 && qtyIn.value.trim()) parsed[0].quantity = qtyIn.value.trim();
     nameIn.value = qtyIn.value = '';
     nameIn.focus();
-    await mutate(() => api('POST', `/api/lists/${current.id}/items`, body));
+    renderSuggestions();
+    await addItems(parsed);
   });
+
+  // Vorschläge: beim Tippen passende frühere Artikel, bei leerem Feld die häufigsten.
+  function renderSuggestions() {
+    const openKeys = new Set(items.filter((i) => !i.checked).map((i) => itemKey(i.name)));
+    const segments = nameIn.value.split(/[;\n]+|(?<!\d),|,(?!\d)/);
+    const lastSegment = segments[segments.length - 1];
+    const typed = lastSegment.trim() ? parseItem(lastSegment) : null;
+    const term = typed ? itemKey(typed.name) : '';
+    const candidates = suggestions.filter((sg) => !openKeys.has(sg.key) && sg.key !== term);
+    let shown;
+    if (!term) {
+      const now = Date.now();
+      shown = candidates
+        .map((sg) => ({ sg, score: sg.uses / (1 + (now - sg.lastUsed) / (30 * 86400000)) }))
+        .sort((x, y) => y.score - x.score).slice(0, 8).map((x) => x.sg);
+    } else {
+      const starts = candidates.filter((sg) => sg.key.startsWith(term));
+      const contains = candidates.filter((sg) => !sg.key.startsWith(term) && sg.key.includes(term));
+      shown = [...starts, ...contains].slice(0, 6);
+    }
+    if (!shown.length) return fill(suggestEl);
+    const pick = (sg) => async () => {
+      // Der getippte Teil wird durch den Vorschlag ersetzt; eine getippte Menge bleibt erhalten.
+      const quantity = typed?.quantity || '';
+      nameIn.value = segments.slice(0, -1).join(', ');
+      if (nameIn.value) nameIn.value += ', ';
+      renderSuggestions();
+      await addItems([{ name: sg.name, quantity }]);
+    };
+    fill(suggestEl,
+      h('span', { class: 'small muted' }, term ? 'Vorschläge:' : 'Häufig:'),
+      shown.map((sg) => h('button', {
+        type: 'button', class: 'sg', 'aria-label': `${sg.name} hinzufügen`,
+        onpointerdown: (e) => e.preventDefault(), // Tastatur bleibt offen
+        onclick: pick(sg),
+      }, '＋ ', sg.name)));
+  }
+  nameIn.addEventListener('input', renderSuggestions);
+
+  function manageSuggestions() {
+    const listEl = h('ul', { class: 'list' });
+    const draw = () => fill(listEl, suggestions.length ? suggestions.map((sg) => h('li', {},
+      h('span', { class: 'grow' }, sg.name, sg.quantity ? h('span', { class: 'muted small' }, ` · ${sg.quantity}`) : null),
+      h('span', { class: 'small muted' }, `${sg.uses}×`),
+      h('button', { type: 'button', class: 'icon ghost', 'aria-label': `${sg.name} aus den Vorschlägen entfernen`, onclick: async () => {
+        try {
+          await api('DELETE', '/api/items/suggestions/' + encodeURIComponent(sg.key));
+          suggestions = suggestions.filter((x) => x.key !== sg.key);
+          draw();
+          renderSuggestions();
+        } catch (e) { showError(e); }
+      } }, '✕'))) : h('p', { class: 'muted' }, 'Noch keine Vorschläge.'));
+    draw();
+    openDialog('Vorschläge verwalten', h('div', {},
+      h('p', { class: 'small muted' }, 'Die App merkt sich, was ihr eintragt. Entferne Tippfehler oder Dinge, die ihr nicht mehr braucht.'),
+      listEl));
+  }
 
   function render() {
     setTitle('Einkauf', current ? [h('button', { class: 'icon ghost', 'aria-label': 'Liste bearbeiten', onclick: listMenu }, '⋯')] : []);
@@ -115,6 +190,7 @@ export async function listsView(root, [listId]) {
       h('button', { onclick: newList, 'aria-label': 'Neue Liste' }, '＋ Liste'));
     if (!root.contains(chipsEl)) fill(root, chipsEl, formCard, itemsEl);
     formCard.hidden = !current;
+    renderSuggestions();
     if (!current) return fill(itemsEl, h('p', { class: 'empty' }, 'Noch keine Liste. Lege eine an.'));
 
     const open = items.filter((i) => !i.checked);
@@ -133,15 +209,13 @@ export async function listsView(root, [listId]) {
   }
 
   async function refresh() {
-    await loadLists();
-    await loadItems();
-    // Während ein Dialog offen ist, nicht neu zeichnen (sonst springt die Ansicht).
-    if (document.getElementById('dialog').open) return;
+    await Promise.all([loadLists().then(loadItems), loadSuggestions()]);
+    // Verlassene Ansicht oder offener Dialog: nicht neu zeichnen.
+    if (!root.isConnected || document.getElementById('dialog').open) return;
     render();
   }
 
-  await loadLists();
-  await loadItems();
+  await Promise.all([loadLists().then(loadItems), loadSuggestions()]);
   render();
   watchChanges(refresh, root);
 }

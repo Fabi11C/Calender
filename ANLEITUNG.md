@@ -117,6 +117,14 @@ So schützt die App das Zurücksetzen:
 
 Kommt keine Mail an, findest du die Fehlermeldung im Cloudflare-Dashboard unter **Workers & Pages → familienkalender → Logs**. `E_RECIPIENT_PLAN_RESTRICTED` heißt: Die Adresse ist noch nicht bestätigt (Schritt 3). `E_SENDER_DOMAIN_NOT_AVAILABLE` heißt: Die Domain ist nicht freigeschaltet (Schritt 1).
 
+## Tipps für die Einkaufsliste
+
+- **Mehrere Artikel auf einmal:** „Milch, 2 Butter, 500 g Hack“ eintippen und auf ＋ tippen. Das ergibt drei Einträge mit Mengen.
+- **Vorschläge:** Beim Tippen erscheinen passende Artikel aus früheren Einkäufen. Ein Tipp genügt, die Tastatur bleibt offen. Eine vorangestellte Menge („2 bu…“) wird übernommen.
+- **Häufig:** Ist das Feld leer, stehen die am häufigsten gekauften Artikel als Knöpfe darunter.
+- **Diktieren:** Auf der Handy-Tastatur das Mikrofon antippen und „Milch, Butter, Brot“ sagen.
+- **Vorschläge aufräumen:** ⋯ oben rechts → **Vorschläge verwalten**.
+
 ## Später: Änderungen hochladen
 
 Nach jeder Änderung am Code genügt:

@@ -4,7 +4,7 @@ Eine Web-App für Familien, auf Deutsch und fürs Handy gemacht. Sie lässt sich
 
 - **Konten und Familien:** Man registriert sich mit E-Mail und Passwort und legt einen Benutzernamen und eine Farbe fest. Benutzername und Farbe sehen alle in der Familie, die E-Mail-Adresse sieht nur man selbst. Eine Familie anlegen und andere per Einladungslink dazuholen. Nur Mitglieder sehen die Daten ihrer Familie.
 - **Kalender:** Monats- und Listenansicht. Termine ganztägig oder mit Uhrzeit, Personen zuordnen und wiederholen (täglich, wöchentlich, alle 2 Wochen, monatlich, jährlich). Einzelne Termine einer Serie lassen sich ändern oder löschen.
-- **Einkaufslisten:** Mehrere Listen, Artikel mit Menge, abhaken. Änderungen erscheinen nach höchstens etwa 3 Sekunden auf allen Geräten.
+- **Einkaufslisten:** Mehrere Listen, Artikel mit Menge, abhaken. Mehrere Artikel auf einmal eintippen, etwa „Milch, 2 Butter, 1,5 kg Kartoffeln“, die Mengen erkennt die App. Beim Tippen schlägt sie frühere Artikel vor, bei leerem Feld erscheinen die häufigsten als Knöpfe. Die Vorschläge lassen sich im ⋯-Menü verwalten. Änderungen erscheinen nach höchstens etwa 3 Sekunden auf allen Geräten.
 - **Angebote:** Markt wählen (Aldi Süd, Aldi Nord, Netto (Scottie), denn's Biomarkt). Die Angebote erscheinen als Karten mit Produktbild, Preis, Rabatt und Gültigkeit, durchsuchbar und nach Kategorien gefiltert, mit Detailansicht und einem 🛒-Knopf für die Einkaufsliste. Steht ein Artikel der Einkaufsliste in einem der gewählten Märkte im Angebot, zeigt die Liste das direkt an, mit Bild.
 
 Wie du die App online stellst, steht in **[ANLEITUNG.md](ANLEITUNG.md)**.

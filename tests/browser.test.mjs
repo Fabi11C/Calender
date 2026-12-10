@@ -257,6 +257,46 @@ test('Einkaufsliste: Änderungen erscheinen auf dem anderen Handy', async () => 
   assert.deepEqual(errors, []);
 });
 
+test('Einkaufsliste: mehrere Artikel auf einmal, Vorschläge, häufige Artikel', async () => {
+  await a.goto(w.base + '/#/einkauf');
+  await a.getByRole('button', { name: 'Neue Liste' }).click();
+  await a.getByLabel('Name').fill('Wochenende');
+  await a.getByRole('button', { name: 'Anlegen' }).click();
+  await a.getByRole('button', { name: 'Wochenende' }).waitFor();
+  // Häufige Artikel aus früheren Einkäufen (Milch, Butter) als Knöpfe
+  await a.getByRole('button', { name: 'Milch hinzufügen' }).waitFor();
+  await a.screenshot({ path: SHOTS + '2-haeufig.png' });
+  // Mehrere auf einmal, mit Mengen und Dezimalkomma
+  await a.getByLabel('Artikel', { exact: true }).fill('Äpfel, 2 Joghurt, 1,5 kg Kartoffeln');
+  await a.getByRole('button', { name: 'Hinzufügen' }).click();
+  await a.locator('.item', { hasText: 'Kartoffeln' }).waitFor();
+  const rows = await a.locator('.item').allInnerTexts();
+  assert.ok(rows.some((r) => /Joghurt\s*2/.test(r)), rows.join(' | '));
+  assert.ok(rows.some((r) => /Kartoffeln\s*1,5 kg/.test(r)), rows.join(' | '));
+  // Vorschlag beim Tippen: „bu“ → Butter, Tastatur bleibt offen
+  await a.getByLabel('Artikel', { exact: true }).fill('2 bu');
+  await a.getByRole('button', { name: 'Butter hinzufügen' }).waitFor();
+  await a.screenshot({ path: SHOTS + '2-vorschlag.png' });
+  await a.getByRole('button', { name: 'Butter hinzufügen' }).click();
+  await a.locator('.item', { hasText: 'Butter' }).waitFor();
+  assert.match(await a.locator('.item', { hasText: 'Butter' }).innerText(), /Butter\s*2/);
+  assert.equal(await a.getByLabel('Artikel', { exact: true }).inputValue(), '');
+  // Häufig-Tipp fügt direkt hinzu
+  await a.getByRole('button', { name: 'Milch hinzufügen' }).click();
+  await a.locator('.item', { hasText: 'Milch' }).waitFor();
+  // Vorschläge verwalten: Eintrag entfernen
+  await a.getByRole('button', { name: 'Liste bearbeiten' }).click();
+  await a.getByRole('button', { name: 'Vorschläge verwalten' }).click();
+  await a.getByRole('button', { name: 'Äpfel aus den Vorschlägen entfernen' }).click();
+  await a.waitForFunction(() => ![...document.querySelectorAll('dialog li')].some((li) => li.textContent.includes('Äpfel')));
+  await a.getByRole('button', { name: 'Schließen' }).click();
+  // Für die folgenden Tests zurück zur „Einkaufsliste“ und prüfen, dass der Wechsel wirklich passiert ist.
+  await a.getByRole('button', { name: /^Einkaufsliste/ }).click();
+  await a.waitForURL(/#\/einkauf\/[\w-]+$/, { timeout: 5000 });
+  await a.waitForFunction(() => document.querySelector('.chips button[aria-pressed="true"]')?.textContent.startsWith('Einkaufsliste'));
+  assert.deepEqual(errors, []);
+});
+
 test('Kalender: Termin anlegen, Serie, Listenansicht, Einzeltermin löschen', async () => {
   await a.goto(w.base + '/#/kalender');
   await a.getByRole('button', { name: 'Monat', exact: true }).click();
@@ -327,7 +367,7 @@ test('Angebote: Markt wählen, Karten mit Bildern, Detail, Hinweis in der Einkau
   await a.locator('dialog img.pimg.large').waitFor();
   await a.screenshot({ path: SHOTS + '4-detail.png' });
   await a.getByRole('button', { name: '🛒 Auf die Einkaufsliste' }).click();
-  await a.getByText(/Auf „Einkaufsliste“ gesetzt/).waitFor();
+  await a.waitForFunction(() => /Auf „Einkaufsliste“ gesetzt/.test(document.getElementById('toast').textContent));
 
   // Einkaufsliste: „Butter“ zeigt Angebote der gewählten Märkte mit Bild
   await a.goto(w.base + '/#/einkauf');

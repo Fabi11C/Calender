@@ -247,3 +247,8 @@ input[type="search"] { -webkit-appearance: none; }
 .chip-settings { color: var(--muted); }
 .market-choice { align-items: flex-start; padding: 6px 0; }
 .deal { display: flex; gap: 8px; align-items: center; }
+
+/* Vorschläge unter dem Eingabefeld */
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.suggest:empty { display: none; }
+.suggest .sg { min-height: 36px; padding: 4px 12px; border-radius: 99px; font-size: .95rem; }

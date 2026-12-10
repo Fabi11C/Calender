@@ -5,6 +5,26 @@ import { bumpRev } from './families.js';
 
 const MAX_LISTS = 50;
 const MAX_ITEMS = 500;
+const MAX_HISTORY = 500;
+
+const historyKey = (name) => name.toLocaleLowerCase('de-DE').replace(/\s+/g, ' ').trim();
+
+// Merkt sich den Artikel für Vorschläge (zählt, wie oft er eingetragen wurde).
+function rememberItem(env, familyId, name, quantity, now) {
+  return env.DB.prepare(
+    `INSERT INTO item_history (family_id, key, name, quantity, uses, last_used) VALUES (?, ?, ?, ?, 1, ?)
+     ON CONFLICT (family_id, key) DO UPDATE SET name = excluded.name, quantity = excluded.quantity,
+       uses = item_history.uses + 1, last_used = excluded.last_used`,
+  ).bind(familyId, historyKey(name), name, quantity, now);
+}
+
+// Verlauf begrenzen: nur die 500 zuletzt benutzten Artikel behalten.
+function pruneHistory(env, familyId) {
+  return env.DB.prepare(
+    `DELETE FROM item_history WHERE family_id = ?1 AND key NOT IN
+       (SELECT key FROM item_history WHERE family_id = ?1 ORDER BY last_used DESC LIMIT ${MAX_HISTORY})`,
+  ).bind(familyId);
+}
 
 async function ownList(env, me, id) {
   const list = await env.DB.prepare('SELECT id, name FROM shopping_lists WHERE id = ? AND family_id = ?')
@@ -100,9 +120,52 @@ export function registerListRoutes(router) {
     await env.DB.batch([
       env.DB.prepare('INSERT INTO shopping_items (id, list_id, family_id, name, quantity, checked, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
         .bind(item.id, id, me.family_id, name, quantity, now, now),
+      rememberItem(env, me.family_id, name, quantity, now),
       bumpRev(env, me.family_id),
     ]);
     return json(itemOut(item), 201);
+  });
+
+  // Mehrere Artikel auf einmal (z. B. „Milch, 2 Butter, Brot“, in der App zerlegt).
+  router.on('POST', '/api/lists/:id/items/bulk', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    await ownList(env, me, id);
+    const body = await readJson(req);
+    if (!Array.isArray(body.items) || !body.items.length || body.items.length > 50) throw new HttpError(400, '1 bis 50 Artikel erwartet');
+    const parsed = body.items.map((it) => ({
+      name: text(it?.name, 'Artikel', { max: 100 }),
+      quantity: text(it?.quantity, 'Menge', { max: 30, required: false }),
+    }));
+    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM shopping_items WHERE list_id = ?').bind(id).first('n');
+    if (count + parsed.length > MAX_ITEMS) throw new HttpError(400, 'Die Liste ist voll');
+    const now = Date.now();
+    const created = parsed.map((p, i) => ({ id: newId(), list_id: id, name: p.name, quantity: p.quantity, checked: 0, updated_at: now + i }));
+    await env.DB.batch([
+      ...created.flatMap((c) => [
+        env.DB.prepare('INSERT INTO shopping_items (id, list_id, family_id, name, quantity, checked, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
+          .bind(c.id, id, me.family_id, c.name, c.quantity, c.updated_at, c.updated_at),
+        rememberItem(env, me.family_id, c.name, c.quantity, c.updated_at),
+      ]),
+      pruneHistory(env, me.family_id),
+      bumpRev(env, me.family_id),
+    ]);
+    return json({ items: created.map(itemOut) }, 201);
+  });
+
+  // Vorschläge: bisher eingetragene Artikel der Familie, häufige und kürzlich benutzte zuerst.
+  router.on('GET', '/api/items/suggestions', async (req, env) => {
+    const me = await requireMember(req, env);
+    const { results } = await env.DB.prepare(
+      'SELECT key, name, quantity, uses, last_used FROM item_history WHERE family_id = ? ORDER BY uses DESC, last_used DESC LIMIT 300',
+    ).bind(me.family_id).all();
+    return json({ suggestions: results.map((r) => ({ key: r.key, name: r.name, quantity: r.quantity, uses: r.uses, lastUsed: r.last_used })) });
+  });
+
+  // Einen Vorschlag vergessen (z. B. Tippfehler).
+  router.on('DELETE', '/api/items/suggestions/:key', async (req, env, { key }) => {
+    const me = await requireMember(req, env);
+    await env.DB.prepare('DELETE FROM item_history WHERE family_id = ? AND key = ?').bind(me.family_id, key).run();
+    return json({ ok: true });
   });
 
   router.on('PATCH', '/api/items/:id', async (req, env, { id }) => {

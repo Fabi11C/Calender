@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "check": "for f in src/*.js src/offers/*.js public/*.js public/js/*.js public/js/views/*.js; do node --check \"$f\" || exit 1; done",
+    "test": "npm run check && node --test --test-concurrency=1 tests/*.test.mjs",
     "db:migrate:local": "wrangler d1 migrations apply familienkalender --local",
     "db:migrate:remote": "wrangler d1 migrations apply familienkalender --remote",
     "deploy": "wrangler d1 migrations apply familienkalender --remote && wrangler deploy"
