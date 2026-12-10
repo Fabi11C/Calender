@@ -45,9 +45,12 @@ async function route() {
     shell(true);
     document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === name));
     setTitle('');
+    // Jede Ansicht bekommt einen eigenen Container. Eine langsamere, ältere Ansicht
+    // zeichnet so nur in ihren (nicht mehr sichtbaren) Container.
+    const container = h('div', {}, h('p', { class: 'loading' }, 'Lädt …'));
+    root.replaceChildren(container);
     const view = await views[name]();
-    root.replaceChildren(h('p', { class: 'loading' }, 'Lädt …'));
-    const result = await view(root, rest);
+    const result = await view(container, rest);
     currentCleanup = result?.cleanup || null;
   } catch (e) {
     root.replaceChildren(h('div', { class: 'card center' },

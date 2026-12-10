@@ -3,10 +3,12 @@ import { Router, HttpError, json } from './http.js';
 import { checkOrigin } from './auth.js';
 import { registerFamilyRoutes } from './families.js';
 import { registerListRoutes } from './lists.js';
+import { registerEventRoutes } from './events.js';
 
 const router = new Router();
 registerFamilyRoutes(router);
 registerListRoutes(router);
+registerEventRoutes(router);
 
 async function handleApi(request, env, ctx) {
   const url = new URL(request.url);

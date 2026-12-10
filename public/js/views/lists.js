@@ -83,36 +83,38 @@ export async function listsView(root, [listId]) {
     return li;
   }
 
+  // Das Eingabefeld bleibt bestehen; neu gezeichnet werden nur Listen-Reiter und Artikel.
+  const chipsEl = h('div', { class: 'chips', role: 'tablist' });
+  const itemsEl = h('div', {});
+  const nameIn = h('input', { name: 'name', placeholder: 'Artikel hinzufügen …', required: true, maxlength: 100, autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Artikel' });
+  const qtyIn = h('input', { name: 'quantity', placeholder: 'Menge', maxlength: 30, autocomplete: 'off', 'aria-label': 'Menge' });
+  const form = h('form', { class: 'additem' }, nameIn, qtyIn, h('button', { type: 'submit', class: 'primary', 'aria-label': 'Hinzufügen' }, '＋'));
+  const formCard = h('div', { class: 'card' }, form);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!nameIn.value.trim() || !current) return;
+    const body = { name: nameIn.value, quantity: qtyIn.value };
+    nameIn.value = qtyIn.value = '';
+    nameIn.focus();
+    await mutate(() => api('POST', `/api/lists/${current.id}/items`, body));
+  });
+
   function render() {
     setTitle('Einkauf', current ? [h('button', { class: 'icon ghost', 'aria-label': 'Liste bearbeiten', onclick: listMenu }, '⋯')] : []);
-    const chips = h('div', { class: 'chips', role: 'tablist' },
+    fill(chipsEl,
       lists.map((l) => h('button', {
         'aria-pressed': String(l.id === current?.id),
         onclick: () => { location.hash = '#/einkauf/' + l.id; },
       }, l.name, l.open ? ` (${l.open})` : '')),
       h('button', { onclick: newList, 'aria-label': 'Neue Liste' }, '＋ Liste'));
-
-    if (!current) {
-      return fill(root, chips, h('p', { class: 'empty' }, 'Noch keine Liste. Lege eine an.'));
-    }
-    const name = h('input', { name: 'name', placeholder: 'Artikel hinzufügen …', required: true, maxlength: 100, autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Artikel' });
-    const qty = h('input', { name: 'quantity', placeholder: 'Menge', maxlength: 30, autocomplete: 'off', 'aria-label': 'Menge' });
-    const form = h('form', { class: 'additem' }, name, qty, h('button', { type: 'submit', class: 'primary', 'aria-label': 'Hinzufügen' }, '＋'));
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!name.value.trim()) return;
-      const body = { name: name.value, quantity: qty.value };
-      name.value = qty.value = '';
-      name.focus();
-      await mutate(() => api('POST', `/api/lists/${current.id}/items`, body));
-    });
+    if (!root.contains(chipsEl)) fill(root, chipsEl, formCard, itemsEl);
+    formCard.hidden = !current;
+    if (!current) return fill(itemsEl, h('p', { class: 'empty' }, 'Noch keine Liste. Lege eine an.'));
 
     const open = items.filter((i) => !i.checked);
     const done = items.filter((i) => i.checked);
     const hasDeals = open.some((i) => i.offers?.length);
-    fill(root,
-      chips,
-      h('div', { class: 'card' }, form),
+    fill(itemsEl,
       h('div', { class: 'card' },
         open.length ? h('ul', { class: 'list' }, open.map(itemRow)) : h('p', { class: 'empty' }, items.length ? 'Alles erledigt! 🎉' : 'Die Liste ist leer.')),
       done.length ? h('div', { class: 'card' },
@@ -127,16 +129,15 @@ export async function listsView(root, [listId]) {
   async function refresh() {
     await loadLists();
     await loadItems();
-    // Während jemand tippt oder ein Dialog offen ist, nicht neu zeichnen.
-    const active = document.activeElement;
-    if (document.getElementById('dialog').open || (active && root.contains(active) && active.tagName === 'INPUT' && active.type !== 'checkbox' && active.value)) return;
+    // Während ein Dialog offen ist, nicht neu zeichnen (sonst springt die Ansicht).
+    if (document.getElementById('dialog').open) return;
     render();
   }
 
   await loadLists();
   await loadItems();
   render();
-  watchChanges(refresh);
+  watchChanges(refresh, root);
 }
 
 function today() {

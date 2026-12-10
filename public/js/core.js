@@ -161,7 +161,8 @@ let pollTimer = null;
 let lastRev = null;
 let onChange = null;
 
-export function watchChanges(callback) {
+export function watchChanges(callback, el) {
+  if (el && !el.isConnected) return; // Ansicht wurde inzwischen verlassen
   onChange = callback;
   lastRev = state.family?.rev ?? null;
   schedulePoll();
@@ -190,7 +191,7 @@ async function poll() {
       }
       lastRev = rev;
     } catch (e) {
-      if (e.status === 401) location.reload();
+      if (e.status === 401) { stopWatching(); restart('#/'); }
     }
   }
   schedulePoll();
@@ -214,4 +215,12 @@ export function fmtDate(s, opts = { weekday: 'short', day: 'numeric', month: 'sh
 // Inhalt eines Elements ersetzen und dabei leere Einträge (null/false) überspringen.
 export function fill(el, ...children) {
   el.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+}
+
+// Anmeldestatus neu prüfen und zur angegebenen Ansicht wechseln (ohne Seite neu zu laden).
+export function restart(hash = '#/kalender') {
+  state.me = state.family = null;
+  state.members = [];
+  if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
+  else location.hash = hash;
 }

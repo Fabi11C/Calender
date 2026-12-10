@@ -1,10 +1,8 @@
 // Begrüßung: Familie anlegen, per Einladung beitreten, weiteres Gerät anmelden.
-import { api, h, colorPicker, showError, state } from '../core.js';
+import { api, h, colorPicker, showError, state, restart } from '../core.js';
 
 function goHome() {
-  state.me = null;
-  location.hash = '#/kalender';
-  location.reload();
+  restart('#/kalender');
 }
 
 const privacyNote = () => h('p', { class: 'small muted center' },

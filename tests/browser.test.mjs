@@ -70,7 +70,14 @@ test('Einkaufsliste: Änderungen erscheinen auf dem anderen Handy', async () => 
   await a.getByRole('button', { name: 'Hinzufügen' }).click();
   // Handy B sieht beide Artikel innerhalb weniger Sekunden.
   const t0 = Date.now();
-  await b.getByText('Butter', { exact: true }).waitFor({ timeout: 8000 });
+  const reqs = [];
+  b.on('request', (r) => r.url().includes('/api/') && reqs.push(`${Date.now() - t0} ${r.method()} ${r.url().replace(w.base, '')}`));
+  try {
+    await b.getByText('Butter', { exact: true }).waitFor({ timeout: 8000 });
+  } catch (e) {
+    console.log('B-Anfragen:', reqs, 'Hash:', await b.evaluate(() => location.hash), 'Text:', await b.locator('main').innerText());
+    throw e;
+  }
   await b.getByText('Milch', { exact: true }).waitFor({ timeout: 8000 });
   const ms = Date.now() - t0;
   assert.ok(ms < 8000, `Synchronisation dauerte ${ms} ms`);
@@ -87,5 +94,45 @@ test('Einkaufsliste: Änderungen erscheinen auf dem anderen Handy', async () => 
   await a.getByText('Butter', { exact: true }).waitFor();
   await a.screenshot({ path: SHOTS + '2-einkauf.png' });
   assert.equal(await a.getByText('null', { exact: true }).count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('Kalender: Termin anlegen, Serie, Listenansicht, Einzeltermin löschen', async () => {
+  await a.goto(w.base + '/#/kalender');
+  await a.getByRole('button', { name: 'Monat', exact: true }).click();
+  await a.getByRole('button', { name: 'Neuer Termin' }).click();
+  await a.getByLabel('Titel').fill('Schwimmen');
+  await a.getByLabel('Beginn Uhrzeit').fill('16:00');
+  await a.getByLabel('Beginn Uhrzeit').dispatchEvent('change');
+  assert.equal(await a.getByLabel('Ende Uhrzeit').inputValue(), '17:00'); // Dauer bleibt 1 h
+  await a.getByLabel('Wiederholung').selectOption({ label: 'Wöchentlich' });
+  await a.locator('.members-pick label', { hasText: 'Lena' }).click();
+  await a.screenshot({ path: SHOTS + '3-termin-dialog.png' });
+  await a.getByRole('button', { name: 'Speichern' }).click();
+  await a.locator('.agenda .event', { hasText: 'Schwimmen' }).waitFor();
+  assert.ok(await a.locator('.month .ev', { hasText: 'Schwimmen' }).count() >= 3);
+
+  await a.getByRole('button', { name: 'Neuer Termin' }).click();
+  await a.getByLabel('Titel').fill('Oma Geburtstag');
+  await a.getByText('Ganztägig').click();
+  await a.getByRole('button', { name: 'Speichern' }).click();
+  await a.locator('.agenda .event', { hasText: 'Oma Geburtstag' }).waitFor();
+  await a.screenshot({ path: SHOTS + '3-monat.png' });
+
+  // Handy B sieht den Termin in der Listenansicht
+  await b.goto(w.base + '/#/kalender');
+  await b.getByRole('button', { name: 'Liste', exact: true }).click();
+  await b.locator('.event', { hasText: 'Oma Geburtstag' }).waitFor({ timeout: 8000 });
+  const swims = await b.locator('.event', { hasText: 'Schwimmen' }).allInnerTexts();
+  await b.screenshot({ path: SHOTS + '3-liste.png' });
+  assert.ok(swims.length >= 8, JSON.stringify(swims));
+  await b.screenshot({ path: SHOTS + '3-liste.png' });
+
+  // B löscht nur das nächste Schwimmen
+  const before = await b.locator('.event', { hasText: 'Schwimmen' }).count();
+  await b.locator('.event', { hasText: 'Schwimmen' }).first().click();
+  await b.getByRole('button', { name: 'Löschen' }).click();
+  await b.getByRole('button', { name: 'Nur diesen Termin' }).click();
+  await b.waitForFunction((n) => document.querySelectorAll('.event').length && [...document.querySelectorAll('.event')].filter((e) => e.textContent.includes('Schwimmen')).length === n - 1, before);
   assert.deepEqual(errors, []);
 });

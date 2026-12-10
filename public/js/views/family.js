@@ -1,5 +1,5 @@
 // Familie: Mitglieder, Einladungslink, eigenes Profil, weiteres Gerät, Datenschutz.
-import { api, h, state, avatar, colorPicker, openDialog, confirmDialog, toast, showError, setTitle, watchChanges, loadMe } from '../core.js';
+import { api, h, state, avatar, colorPicker, openDialog, confirmDialog, toast, showError, setTitle, watchChanges, loadMe, restart } from '../core.js';
 
 async function share(url, title) {
   if (navigator.share) {
@@ -66,17 +66,17 @@ export async function familyView(root) {
       if (!(await confirmDialog('Familie verlassen?', last
         ? 'Du bist das letzte Mitglied. Dabei werden alle Daten der Familie endgültig gelöscht.'
         : 'Dein Profil wird gelöscht und du verlierst den Zugriff auf die Daten der Familie.', 'Verlassen'))) return;
-      try { await api('DELETE', '/api/me'); location.hash = '#/'; location.reload(); } catch (e) { showError(e); }
+      try { await api('DELETE', '/api/me'); restart('#/'); } catch (e) { showError(e); }
     };
 
     const deleteAll = async () => {
       if (!(await confirmDialog('Familie endgültig löschen?', 'Alle Termine, Listen und Mitglieder werden sofort und unwiderruflich gelöscht.', 'Alles löschen'))) return;
-      try { await api('DELETE', '/api/family'); location.hash = '#/'; location.reload(); } catch (e) { showError(e); }
+      try { await api('DELETE', '/api/family'); restart('#/'); } catch (e) { showError(e); }
     };
 
     const logout = async () => {
       if (!(await confirmDialog('Auf diesem Gerät abmelden?', 'Ohne einen Geräte-Link von einem anderen angemeldeten Gerät kommst du danach nicht mehr in dein Profil. Erstelle vorher einen Geräte-Link, wenn du später wieder hinein willst.', 'Abmelden'))) return;
-      try { await api('POST', '/api/logout'); location.hash = '#/'; location.reload(); } catch (e) { showError(e); }
+      try { await api('POST', '/api/logout'); restart('#/'); } catch (e) { showError(e); }
     };
 
     root.replaceChildren(
@@ -104,5 +104,5 @@ export async function familyView(root) {
 
   const refresh = async () => { await loadMe(); render(); };
   render();
-  watchChanges(refresh);
+  watchChanges(refresh, root);
 }
