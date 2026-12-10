@@ -210,3 +210,8 @@ export function parseYmd(s) {
 export function fmtDate(s, opts = { weekday: 'short', day: 'numeric', month: 'short' }) {
   return parseYmd(s).toLocaleDateString('de-DE', opts);
 }
+
+// Inhalt eines Elements ersetzen und dabei leere Einträge (null/false) überspringen.
+export function fill(el, ...children) {
+  el.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+}

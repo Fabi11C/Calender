@@ -1,5 +1,6 @@
 // Familien, Mitglieder, Einladungen und Geräte-Links.
 import { HttpError, json, readJson, text, color, newId, randomToken, sha256 } from './http.js';
+import { createDefaultList } from './lists.js';
 import { createSession, requireMember, currentMember, clearCookie } from './auth.js';
 
 const DEVICE_LINK_MINUTES = 15;
@@ -51,6 +52,7 @@ export function registerFamilyRoutes(router) {
     await env.DB.prepare('INSERT INTO families (id, name, invite_token, created_at) VALUES (?, ?, ?, ?)')
       .bind(familyId, familyName, randomToken(18), Date.now()).run();
     const memberId = await addMember(env, familyId, name, col, true);
+    await createDefaultList(env, familyId).run();
     const cookie = await createSession(env, memberId);
     return json({ ok: true }, 201, { 'set-cookie': cookie });
   });

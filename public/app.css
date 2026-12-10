@@ -144,7 +144,7 @@ dialog h2 { margin: 0 0 12px; font-size: 1.15rem; }
 .chips button { flex: none; border-radius: 99px; min-height: 38px; padding: 6px 14px; }
 .chips button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .additem { display: flex; gap: 8px; }
-.additem input[name="quantity"] { width: 30%; max-width: 110px; }
+.additem input[name="quantity"] { width: 32%; max-width: 120px; min-width: 92px; }
 .item { align-items: flex-start !important; }
 .item .name { font-weight: 500; overflow-wrap: anywhere; }
 .item.checked .name { text-decoration: line-through; color: var(--muted); }

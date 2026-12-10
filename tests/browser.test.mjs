@@ -59,3 +59,33 @@ test('App ist installierbar (Manifest und Service Worker)', async () => {
   const sw = await a.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL);
   assert.match(sw, /sw\.js$/);
 });
+
+test('Einkaufsliste: Änderungen erscheinen auf dem anderen Handy', async () => {
+  await a.goto(w.base + '/#/einkauf');
+  await b.goto(w.base + '/#/einkauf');
+  await a.getByLabel('Artikel', { exact: true }).fill('Milch');
+  await a.getByLabel('Menge').fill('2 l');
+  await a.getByRole('button', { name: 'Hinzufügen' }).click();
+  await a.getByLabel('Artikel', { exact: true }).fill('Butter');
+  await a.getByRole('button', { name: 'Hinzufügen' }).click();
+  // Handy B sieht beide Artikel innerhalb weniger Sekunden.
+  const t0 = Date.now();
+  await b.getByText('Butter', { exact: true }).waitFor({ timeout: 8000 });
+  await b.getByText('Milch', { exact: true }).waitFor({ timeout: 8000 });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 8000, `Synchronisation dauerte ${ms} ms`);
+  // B hakt Milch ab, A sieht es.
+  await b.getByLabel('Milch abhaken').check();
+  await a.getByRole('heading', { name: 'Erledigt (1)' }).waitFor({ timeout: 8000 });
+  // Zweite Liste anlegen
+  await a.getByRole('button', { name: 'Neue Liste' }).click();
+  await a.getByLabel('Name').fill('Drogerie');
+  await a.getByRole('button', { name: 'Anlegen' }).click();
+  await a.getByRole('button', { name: 'Drogerie' }).waitFor();
+  await b.getByRole('button', { name: 'Drogerie' }).waitFor({ timeout: 8000 });
+  await a.getByRole('button', { name: /Einkaufsliste/ }).click();
+  await a.getByText('Butter', { exact: true }).waitFor();
+  await a.screenshot({ path: SHOTS + '2-einkauf.png' });
+  assert.equal(await a.getByText('null', { exact: true }).count(), 0);
+  assert.deepEqual(errors, []);
+});

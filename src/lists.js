@@ -1,0 +1,145 @@
+// Einkaufslisten und Artikel. Jede Abfrage ist an die family_id der angemeldeten Person gebunden.
+import { HttpError, json, readJson, text, newId } from './http.js';
+import { requireMember } from './auth.js';
+import { bumpRev } from './families.js';
+
+const MAX_LISTS = 50;
+const MAX_ITEMS = 500;
+
+async function ownList(env, me, id) {
+  const list = await env.DB.prepare('SELECT id, name FROM shopping_lists WHERE id = ? AND family_id = ?')
+    .bind(id, me.family_id).first();
+  if (!list) throw new HttpError(404, 'Liste nicht gefunden');
+  return list;
+}
+
+function itemOut(i) {
+  return { id: i.id, listId: i.list_id, name: i.name, quantity: i.quantity, checked: !!i.checked, updatedAt: i.updated_at };
+}
+
+export function createDefaultList(env, familyId) {
+  return env.DB.prepare('INSERT INTO shopping_lists (id, family_id, name, created_at) VALUES (?, ?, ?, ?)')
+    .bind(newId(), familyId, 'Einkaufsliste', Date.now());
+}
+
+// Optionaler Haken, damit Schritt 4 (Angebote) Artikel mit Angeboten anreichern kann.
+let enrichItems = async (env, items) => items;
+export function setItemEnricher(fn) { enrichItems = fn; }
+
+export function registerListRoutes(router) {
+  router.on('GET', '/api/lists', async (req, env) => {
+    const me = await requireMember(req, env);
+    const { results } = await env.DB.prepare(
+      `SELECT l.id, l.name,
+              COUNT(i.id) AS total,
+              COALESCE(SUM(CASE WHEN i.checked = 0 THEN 1 ELSE 0 END), 0) AS open
+         FROM shopping_lists l LEFT JOIN shopping_items i ON i.list_id = l.id
+        WHERE l.family_id = ?
+        GROUP BY l.id ORDER BY l.created_at`,
+    ).bind(me.family_id).all();
+    return json({ lists: results });
+  });
+
+  router.on('POST', '/api/lists', async (req, env) => {
+    const me = await requireMember(req, env);
+    const name = text((await readJson(req)).name, 'Name', { max: 60 });
+    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM shopping_lists WHERE family_id = ?').bind(me.family_id).first('n');
+    if (count >= MAX_LISTS) throw new HttpError(400, 'Zu viele Listen');
+    const id = newId();
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO shopping_lists (id, family_id, name, created_at) VALUES (?, ?, ?, ?)').bind(id, me.family_id, name, Date.now()),
+      bumpRev(env, me.family_id),
+    ]);
+    return json({ id, name }, 201);
+  });
+
+  router.on('PATCH', '/api/lists/:id', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    await ownList(env, me, id);
+    const name = text((await readJson(req)).name, 'Name', { max: 60 });
+    await env.DB.batch([
+      env.DB.prepare('UPDATE shopping_lists SET name = ? WHERE id = ? AND family_id = ?').bind(name, id, me.family_id),
+      bumpRev(env, me.family_id),
+    ]);
+    return json({ ok: true });
+  });
+
+  router.on('DELETE', '/api/lists/:id', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    await ownList(env, me, id);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM shopping_lists WHERE id = ? AND family_id = ?').bind(id, me.family_id),
+      bumpRev(env, me.family_id),
+    ]);
+    return json({ ok: true });
+  });
+
+  router.on('GET', '/api/lists/:id/items', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    const list = await ownList(env, me, id);
+    const { results } = await env.DB.prepare(
+      'SELECT * FROM shopping_items WHERE list_id = ? AND family_id = ? ORDER BY checked, created_at',
+    ).bind(id, me.family_id).all();
+    const rev = await env.DB.prepare('SELECT rev FROM families WHERE id = ?').bind(me.family_id).first('rev');
+    const items = await enrichItems(env, results.map(itemOut));
+    return json({ list, items, rev });
+  });
+
+  router.on('POST', '/api/lists/:id/items', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    await ownList(env, me, id);
+    const body = await readJson(req);
+    const name = text(body.name, 'Artikel', { max: 100 });
+    const quantity = text(body.quantity, 'Menge', { max: 30, required: false });
+    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM shopping_items WHERE list_id = ?').bind(id).first('n');
+    if (count >= MAX_ITEMS) throw new HttpError(400, 'Die Liste ist voll');
+    const now = Date.now();
+    const item = { id: newId(), list_id: id, name, quantity, checked: 0, updated_at: now };
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO shopping_items (id, list_id, family_id, name, quantity, checked, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
+        .bind(item.id, id, me.family_id, name, quantity, now, now),
+      bumpRev(env, me.family_id),
+    ]);
+    return json(itemOut(item), 201);
+  });
+
+  router.on('PATCH', '/api/items/:id', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    const item = await env.DB.prepare('SELECT * FROM shopping_items WHERE id = ? AND family_id = ?').bind(id, me.family_id).first();
+    if (!item) throw new HttpError(404, 'Artikel nicht gefunden');
+    const body = await readJson(req);
+    const name = body.name !== undefined ? text(body.name, 'Artikel', { max: 100 }) : item.name;
+    const quantity = body.quantity !== undefined ? text(body.quantity, 'Menge', { max: 30, required: false }) : item.quantity;
+    let checked = item.checked;
+    if (body.checked !== undefined) {
+      if (typeof body.checked !== 'boolean') throw new HttpError(400, 'checked: true/false erwartet');
+      checked = body.checked ? 1 : 0;
+    }
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE shopping_items SET name = ?, quantity = ?, checked = ?, updated_at = ? WHERE id = ? AND family_id = ?')
+        .bind(name, quantity, checked, now, id, me.family_id),
+      bumpRev(env, me.family_id),
+    ]);
+    return json(itemOut({ ...item, name, quantity, checked, updated_at: now }));
+  });
+
+  router.on('DELETE', '/api/items/:id', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    const res = await env.DB.prepare('DELETE FROM shopping_items WHERE id = ? AND family_id = ?').bind(id, me.family_id).run();
+    if (!res.meta.changes) throw new HttpError(404, 'Artikel nicht gefunden');
+    await bumpRev(env, me.family_id).run();
+    return json({ ok: true });
+  });
+
+  // Alle abgehakten Artikel einer Liste entfernen.
+  router.on('POST', '/api/lists/:id/clear-checked', async (req, env, { id }) => {
+    const me = await requireMember(req, env);
+    await ownList(env, me, id);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM shopping_items WHERE list_id = ? AND family_id = ? AND checked = 1').bind(id, me.family_id),
+      bumpRev(env, me.family_id),
+    ]);
+    return json({ ok: true });
+  });
+}
