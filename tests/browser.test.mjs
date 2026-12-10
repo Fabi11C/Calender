@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { startWorker } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
@@ -14,7 +14,7 @@ let w, browser, phoneA, phoneB, a, b;
 const errors = [];
 
 before(async () => {
-  w = await startWorker({ vars: { OFFERS_SOURCE: 'beispiel' } }); // Netz-unabhängig: Beispieldaten
+  w = await startWorker({ vars: { OFFERS_SOURCE: 'beispiel', MAIL_FROM: 'kalender@example.org' } }); // Netz-unabhängig: Beispieldaten
   browser = await chromium.launch();
   const opts = { ...devices['Pixel 7'], locale: 'de-DE', timezoneId: 'Europe/Berlin' };
   phoneA = await browser.newContext(opts);
@@ -90,6 +90,37 @@ test('Passwort vergessen: Link von der Ersteller:in', async () => {
   await b.waitForURL(/#\/kalender/);
   const ok = await b.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'lena@example.org', password: 'lenas-neues-pw' }) }).then((r) => r.status));
   assert.equal(ok, 200);
+  assert.deepEqual(errors, []);
+});
+
+test('Passwort vergessen per E-Mail', async () => {
+  const c = await browser.newContext({ ...devices['Pixel 7'], locale: 'de-DE' });
+  const p = await c.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto(w.base + '/');
+  await p.getByLabel('E-Mail-Adresse').fill('lena@example.org');
+  await p.getByRole('button', { name: 'Passwort vergessen?' }).click();
+  assert.equal(await p.locator('dialog input[name=email]').inputValue(), 'lena@example.org');
+  await p.getByRole('button', { name: 'Link schicken' }).click();
+  await p.getByText(/Falls es ein Konto mit dieser E-Mail-Adresse gibt/).waitFor();
+  await p.screenshot({ path: SHOTS + '1-passwort-vergessen.png' });
+  await new Promise((r) => setTimeout(r, 1000));
+  const block = w.log().split('send_email binding called with MessageBuilder:').filter((b) => b.includes('To: lena@example.org')).pop();
+  const text = readFileSync(block.match(/Text: (\S+)/)[1], 'utf8');
+  const link = text.match(/(http\S+#\/passwort\/\S+)/)[1];
+  await p.goto(link);
+  await p.getByLabel(/^Passwort \(/).fill('per-mail-neu-1');
+  await p.getByLabel('Passwort wiederholen').fill('per-mail-neu-1');
+  await p.getByRole('button', { name: 'Passwort speichern und anmelden' }).click();
+  await p.waitForURL(/#\/kalender/);
+  await c.close();
+  // Das Zurücksetzen meldet alle Geräte ab – Handy B für die weiteren Tests neu anmelden.
+  await b.goto(w.base + '/#/kalender');
+  await b.locator('form').getByLabel('E-Mail-Adresse').fill('lena@example.org');
+  await b.locator('form').getByLabel('Passwort').fill('per-mail-neu-1');
+  await b.locator('form').getByRole('button', { name: 'Anmelden' }).click();
+  await b.waitForURL(/#\/kalender/);
+  await b.getByRole('link', { name: /Einkauf/ }).waitFor();
   assert.deepEqual(errors, []);
 });
 

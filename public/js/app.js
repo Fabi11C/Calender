@@ -14,6 +14,8 @@ let currentCleanup = null;
 
 async function route() {
   stopWatching();
+  const dlg = document.getElementById('dialog');
+  if (dlg.open) dlg.close(); // offene Dialoge gehören zur alten Ansicht
   if (typeof currentCleanup === 'function') currentCleanup();
   currentCleanup = null;
   const root = document.getElementById('view');

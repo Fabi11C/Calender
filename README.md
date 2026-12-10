@@ -23,6 +23,7 @@ Wie du die App online stellst, steht in **[ANLEITUNG.md](ANLEITUNG.md)**.
 src/index.js        Einstieg: API unter /api/*, sonst statische Dateien, Cron
 src/auth.js         Sitzungen per Cookie (nur Hash in der DB)
 src/passwords.js    Passwort-Hashing (PBKDF2-SHA256)
+src/mail.js         E-Mail-Versand (Cloudflare Email Service)
 src/families.js     Familien, Mitglieder, Einladungen, Geräte-Links
 src/lists.js        Einkaufslisten
 src/events.js       Termine
@@ -37,13 +38,13 @@ tests/              Automatische Tests
 Die App speichert nur, was sie wirklich braucht:
 
 - Benutzername und Farbe jedes Mitglieds. Beides sieht die ganze Familie.
-- Die E-Mail-Adresse jedes Kontos. Sie dient nur zur Anmeldung, ist für andere Mitglieder unsichtbar und bekommt keine Mails.
+- Die E-Mail-Adresse jedes Kontos. Sie dient nur zur Anmeldung und für Mails zum Zurücksetzen des Passworts, die man selbst anfordert. Für andere Mitglieder ist sie unsichtbar.
 - Das Passwort nur als PBKDF2-SHA256-Hash mit zufälligem Salz. Es sind 50.000 Durchgänge, gemessen etwa 8 ms, damit die Anmeldung in die CPU-Grenze des kostenlosen Tarifs passt. Die Zahl steht im Hash und kann später erhöht werden.
 - Keine IP-Adressen, kein Geburtsdatum.
 - Termine und Einkaufslisten der Familie.
 - Für jede Anmeldung ein zufälliges Token im Cookie (HttpOnly, Secure, SameSite=Lax). In der Datenbank liegt nur sein SHA-256-Hash.
 
-Nach 5 falschen Passwörtern ist ein Konto 15 Minuten gesperrt. Wer sein Passwort vergessen hat, bekommt von der Person, die die Familie angelegt hat, einen Einmal-Link zum Zurücksetzen (60 Minuten gültig). Die App braucht dafür keinen E-Mail-Versand. Nach einer Passwortänderung werden alle anderen Geräte abgemeldet.
+Nach 5 falschen Passwörtern ist ein Konto 15 Minuten gesperrt. Wer sein Passwort vergessen hat, bekommt einen Einmal-Link per E-Mail. Er gilt 30 Minuten, der Versand läuft über Cloudflare Email Service. Pro Konto geht höchstens alle 5 Minuten eine Mail raus, und die Antwort verrät nicht, ob es zu einer Adresse ein Konto gibt. Ohne eingerichteten Mail-Versand erzeugt die Person, die die Familie angelegt hat, den Link (60 Minuten gültig). Nach einer Passwortänderung werden alle anderen Geräte abgemeldet.
 
 Jede Datenbankabfrage ist an die Familie der angemeldeten Person gebunden. Die Tests prüfen ausdrücklich, dass eine Familie keine Listen, Artikel, Termine oder Mitglieder einer anderen Familie lesen, ändern oder löschen kann. Wer die Familie verlässt, dessen Konto wird gelöscht, samt E-Mail-Adresse. Die Person, die die Familie angelegt hat, kann alle Daten auf einmal löschen.
 

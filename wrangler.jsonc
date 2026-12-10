@@ -18,12 +18,19 @@
       "migrations_dir": "migrations"
     }
   ],
+  // E-Mail-Versand über Cloudflare Email Service (siehe ANLEITUNG.md)
+  "send_email": [{ "name": "EMAIL" }],
   // Angebote einmal täglich abrufen (03:30 UTC = 04:30/05:30 Uhr deutscher Zeit)
   "triggers": { "crons": ["30 3 * * *"] },
   "vars": {
     // Datenquelle für Angebote: "prijsprofeet" (echte Daten) oder "beispiel" (Beispieldaten)
     "OFFERS_SOURCE": "prijsprofeet",
-    "OFFERS_API_BASE": "https://www.prijsprofeet.de/api/v1"
+    "OFFERS_API_BASE": "https://www.prijsprofeet.de/api/v1",
+    // Absender für E-Mails zum Passwort-Zurücksetzen, z. B. "kalender@deine-domain.de".
+    // Leer = kein E-Mail-Versand (dann Link über die Ersteller:in der Familie).
+    "MAIL_FROM": "",
+    // Optional: Adresse der App für Links in E-Mails, z. B. "https://kalender.deine-domain.de"
+    "APP_URL": ""
     // Optional als Secret (nicht hier eintragen!): PRIJSPROFEET_API_KEY
   },
   "observability": { "enabled": true }

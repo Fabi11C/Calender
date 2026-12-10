@@ -1,5 +1,5 @@
 // Begrüßung: anmelden, Familie anlegen, per Einladung beitreten, weiteres Gerät, Passwort zurücksetzen.
-import { api, h, colorPicker, showError, state, restart, fill } from '../core.js';
+import { api, h, colorPicker, showError, state, restart, fill, openDialog } from '../core.js';
 
 function goHome() {
   restart('#/kalender');
@@ -27,6 +27,26 @@ function submitTo(form, path, extra = {}) {
   return form;
 }
 
+function forgotPassword() {
+  const loginMail = document.getElementById('em')?.value || '';
+  const result = h('div', {});
+  openDialog('Passwort vergessen', h('div', {},
+    h('p', { class: 'small muted' }, 'Gib die E-Mail-Adresse deines Kontos ein. Wir schicken dir einen Link, mit dem du ein neues Passwort festlegen kannst.'),
+    field('fm', 'E-Mail-Adresse', h('input', { id: 'fm', name: 'email', type: 'email', required: true, maxlength: 200, autocomplete: 'email', value: loginMail })),
+    result), {
+    submitLabel: 'Link schicken',
+    onSubmit: async (fd) => {
+      try {
+        const r = await api('POST', '/api/password-forgot', { email: fd.get('email') });
+        fill(result, h('p', { class: 'banner' , role: 'status' }, '✉️ ', r.message));
+      } catch (e) {
+        fill(result, h('p', { class: 'banner warn', role: 'status' }, e.message));
+      }
+      return false; // Dialog offen lassen, damit die Meldung lesbar ist
+    },
+  });
+}
+
 export function startView() {
   let mode = 'login';
   const body = h('div', {});
@@ -37,7 +57,7 @@ export function startView() {
     emailField(),
     field('lp', 'Passwort', h('input', { id: 'lp', name: 'password', type: 'password', required: true, maxlength: 200, autocomplete: 'current-password' })),
     h('button', { type: 'submit', class: 'primary full' }, 'Anmelden'),
-    h('p', { class: 'small muted' }, 'Passwort vergessen? Die Person, die eure Familie angelegt hat, kann dir unter „Familie“ einen Link zum Zurücksetzen schicken.'),
+    h('button', { type: 'button', class: 'ghost full', onclick: forgotPassword }, 'Passwort vergessen?'),
   ), '/api/login');
 
   const createForm = () => submitTo(h('form', { class: 'card stack' },

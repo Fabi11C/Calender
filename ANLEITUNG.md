@@ -77,7 +77,49 @@ Der Schlüssel liegt nur bei Cloudflare. Er steht nicht im Code und kommt nie zu
 
 **Anmelden auf einem anderen Gerät:** einfach die Adresse öffnen und mit E-Mail und Passwort anmelden.
 
-**Passwort vergessen:** Die Person, die die Familie angelegt hat, tippt unter **Familie** beim betroffenen Mitglied auf 🔑 und schickt den Link weiter. Er gilt 60 Minuten. Wer die Familie angelegt hat und das eigene Passwort vergisst, braucht ein Gerät, auf dem er oder sie noch angemeldet ist: dort unter **Familie → E-Mail oder Passwort ändern** oder über **Auf weiterem Gerät anmelden**.
+**Passwort vergessen:** Wenn der E-Mail-Versand eingerichtet ist (Schritt 7), tippst du auf der Anmeldeseite auf **Passwort vergessen?**. Sonst gilt: Die Person, die die Familie angelegt hat, tippt unter **Familie** beim betroffenen Mitglied auf 🔑 und schickt den Link weiter. Er gilt 60 Minuten. Wer die Familie angelegt hat und das eigene Passwort vergisst, braucht ein Gerät, auf dem er oder sie noch angemeldet ist: dort unter **Familie → E-Mail oder Passwort ändern** oder über **Auf weiterem Gerät anmelden**.
+
+## Schritt 7 (optional): E-Mails zum Passwort-Zurücksetzen
+
+Ohne diesen Schritt funktioniert alles. Bei „Passwort vergessen?“ steht dann der Hinweis, dass die Person, die die Familie angelegt hat, über 🔑 einen Link zum Zurücksetzen schicken kann. Mit diesem Schritt kommt der Link per E-Mail.
+
+**Voraussetzung: eine eigene Domain bei Cloudflare**, zum Beispiel `familie-cerny.de`. Von `workers.dev` aus kann Cloudflare keine Mails verschicken. Eine Domain kannst du im Cloudflare-Dashboard unter **Domain Registration** kaufen (etwa 10 € im Jahr). Eine vorhandene Domain kannst du zu Cloudflare umziehen: **Add a domain** wählen und dem Assistenten folgen.
+
+1. **Domain für den Versand freischalten:**
+
+   ```bash
+   npx wrangler email sending enable deine-domain.de
+   ```
+
+   Alternativ im Dashboard: **Compute & AI → Email Service → Email Sending → Onboard Domain**. Cloudflare trägt die nötigen DNS-Einträge (SPF, DKIM) selbst ein. Das dauert 5 bis 15 Minuten.
+
+2. **Absender eintragen:** In `wrangler.jsonc` bei `"MAIL_FROM"` eine Adresse deiner Domain eintragen, etwa `"kalender@deine-domain.de"`. Ein echtes Postfach brauchst du dafür nicht. Wenn die App unter deiner Domain läuft (siehe „Eigene Adresse“ unten), trägst du diese Adresse bei `"APP_URL"` ein, damit der Link in der Mail darauf zeigt.
+
+3. **Empfänger freigeben:** Im **kostenlosen Tarif** verschickt Cloudflare nur an Adressen, die im Konto bestätigt sind. Für jedes Familienmitglied einmal ausführen:
+
+   ```bash
+   npx wrangler email routing addresses create name@beispiel.de
+   ```
+
+   Die Person bekommt eine Mail von Cloudflare und klickt auf den Bestätigungslink. Bis zu 200 Adressen sind möglich.
+
+   Alternativ kannst du für 5 $ im Monat den Tarif **Workers Paid** buchen. Dann gehen Mails an jede Adresse (3.000 Mails im Monat inklusive), und Schritt 3 entfällt.
+
+4. **Hochladen:**
+
+   ```bash
+   npm run deploy
+   ```
+
+5. **Ausprobieren:** Auf der Anmeldeseite auf **Passwort vergessen?** tippen und die eigene Adresse eingeben.
+
+So schützt die App das Zurücksetzen:
+- Der Link gilt 30 Minuten und nur einmal.
+- Pro Konto geht höchstens alle 5 Minuten eine Mail raus.
+- Die App sagt nie, ob es zu einer Adresse ein Konto gibt.
+- Nach dem Zurücksetzen sind alle Geräte abgemeldet.
+
+Kommt keine Mail an, findest du die Fehlermeldung im Cloudflare-Dashboard unter **Workers & Pages → familienkalender → Logs**. `E_RECIPIENT_PLAN_RESTRICTED` heißt: Die Adresse ist noch nicht bestätigt (Schritt 3). `E_SENDER_DOMAIN_NOT_AVAILABLE` heißt: Die Domain ist nicht freigeschaltet (Schritt 1).
 
 ## Später: Änderungen hochladen
 

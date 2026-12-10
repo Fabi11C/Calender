@@ -3,9 +3,13 @@ import { HttpError, json, readJson, text, color, newId, randomToken, sha256 } fr
 import { createDefaultList } from './lists.js';
 import { createSession, requireMember, currentMember, clearCookie } from './auth.js';
 import { hashPassword, verifyPassword, checkPassword, checkEmail } from './passwords.js';
+import { mailEnabled, sendMail, resetMail } from './mail.js';
 
 const DEVICE_LINK_MINUTES = 15;
 const RESET_LINK_MINUTES = 60;
+const MAIL_LINK_MINUTES = 30;
+const MAIL_COOLDOWN_MINUTES = 5;
+const MAX_ACTIVE_MAIL_LINKS = 3;
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;
 const OWNER_ONLY = 'Nur die Person, die die Familie angelegt hat, darf das';
@@ -236,6 +240,37 @@ export function registerFamilyRoutes(router) {
         .bind(await sha256(token), id, Date.now() + RESET_LINK_MINUTES * 60000),
     ]);
     return json({ token, minutes: RESET_LINK_MINUTES });
+  });
+
+  // Passwort vergessen per E-Mail. Die Antwort ist immer gleich, damit niemand erfährt,
+  // ob es zu einer Adresse ein Konto gibt. Pro Konto höchstens eine Mail alle 5 Minuten.
+  router.on('POST', '/api/password-forgot', async (req, env, _p, ctx, url) => {
+    if (!mailEnabled(env)) {
+      throw new HttpError(503, 'Der E-Mail-Versand ist nicht eingerichtet. Bitte die Person, die eure Familie angelegt hat, um einen Link zum Zurücksetzen.');
+    }
+    const body = await readJson(req);
+    const answer = json({ ok: true, message: 'Falls es ein Konto mit dieser E-Mail-Adresse gibt, haben wir dir einen Link geschickt. Schau auch im Spam-Ordner nach.' });
+    let email;
+    try { email = checkEmail(body.email); } catch { return answer; }
+    const m = await env.DB.prepare('SELECT id, name FROM members WHERE email = ?').bind(email).first();
+    if (!m) return answer;
+    const now = Date.now();
+    const { results: active } = await env.DB.prepare(
+      "SELECT expires_at FROM device_links WHERE member_id = ? AND purpose = 'reset' AND expires_at > ?",
+    ).bind(m.id, now).all();
+    const newestCreated = Math.max(0, ...active.map((l) => l.expires_at - MAIL_LINK_MINUTES * 60000));
+    if (active.length >= MAX_ACTIVE_MAIL_LINKS || now - newestCreated < MAIL_COOLDOWN_MINUTES * 60000) return answer;
+    const token = randomToken(24);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM device_links WHERE expires_at < ?').bind(now),
+      env.DB.prepare("INSERT INTO device_links (token_hash, member_id, expires_at, purpose) VALUES (?, ?, ?, 'reset')")
+        .bind(await sha256(token), m.id, now + MAIL_LINK_MINUTES * 60000),
+    ]);
+    const origin = (env.APP_URL || url.origin).replace(/\/$/, '');
+    const mail = resetMail({ name: m.name, url: `${origin}/#/passwort/${token}`, minutes: MAIL_LINK_MINUTES });
+    // Im Hintergrund senden: Die Antwortzeit verrät so nicht, ob eine Mail verschickt wurde.
+    ctx.waitUntil(sendMail(env, { to: email, ...mail }).catch(() => {}));
+    return answer;
   });
 
   router.on('POST', '/api/password-reset', async (req, env) => {
