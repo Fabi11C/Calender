@@ -19,7 +19,7 @@
       "binding": "DB",
       "database_name": "familienkalender",
       // Beim Online-Stellen durch die echte ID ersetzen (siehe ANLEITUNG.md)
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "728b4bdd-d507-4315-940b-a2f07036d20e",
       "migrations_dir": "migrations"
     }
   ],
