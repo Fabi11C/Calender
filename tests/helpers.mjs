@@ -13,7 +13,7 @@ export async function startWorker({ vars = {} } = {}) {
   execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'familienkalender', '--local', '--persist-to', dir],
     { cwd: ROOT, env, stdio: 'pipe' });
   const port = 18000 + Math.floor(Math.random() * 2000);
-  const args = ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', dir, '--test-scheduled', '--show-interactive-dev-session=false'];
+  const args = ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', dir, '--show-interactive-dev-session=false'];
   for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);
   const proc = spawn('npx', args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = '';

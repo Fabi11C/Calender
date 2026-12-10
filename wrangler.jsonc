@@ -21,7 +21,10 @@
   // Angebote einmal täglich abrufen (03:30 UTC = 04:30/05:30 Uhr deutscher Zeit)
   "triggers": { "crons": ["30 3 * * *"] },
   "vars": {
+    // Datenquelle für Angebote: "prijsprofeet" (echte Daten) oder "beispiel" (Beispieldaten)
+    "OFFERS_SOURCE": "prijsprofeet",
     "OFFERS_API_BASE": "https://www.prijsprofeet.de/api/v1"
+    // Optional als Secret (nicht hier eintragen!): PRIJSPROFEET_API_KEY
   },
   "observability": { "enabled": true }
 }

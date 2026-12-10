@@ -13,6 +13,8 @@ export function json(data, status = 200, headers = {}) {
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
       ...headers,
     },
   });

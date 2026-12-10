@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "vitest run",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "db:migrate:local": "wrangler d1 migrations apply familienkalender --local",
     "db:migrate:remote": "wrangler d1 migrations apply familienkalender --remote",
     "deploy": "wrangler d1 migrations apply familienkalender --remote && wrangler deploy"

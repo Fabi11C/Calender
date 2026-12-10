@@ -14,7 +14,7 @@ let w, browser, phoneA, phoneB, a, b;
 const errors = [];
 
 before(async () => {
-  w = await startWorker();
+  w = await startWorker({ vars: { OFFERS_SOURCE: 'beispiel' } }); // Netz-unabhängig: Beispieldaten
   browser = await chromium.launch();
   const opts = { ...devices['Pixel 7'], locale: 'de-DE', timezoneId: 'Europe/Berlin' };
   phoneA = await browser.newContext(opts);
@@ -135,4 +135,31 @@ test('Kalender: Termin anlegen, Serie, Listenansicht, Einzeltermin löschen', as
   await b.getByRole('button', { name: 'Nur diesen Termin' }).click();
   await b.waitForFunction((n) => document.querySelectorAll('.event').length && [...document.querySelectorAll('.event')].filter((e) => e.textContent.includes('Schwimmen')).length === n - 1, before);
   assert.deepEqual(errors, []);
+});
+
+test('Angebote: Suche, Kennzeichnung, Hinweis in der Einkaufsliste', async () => {
+  await a.goto(w.base + '/#/angebote');
+  await a.getByText('BEISPIELDATEN:').waitFor();
+  await a.getByText('Angebote über').waitFor();
+  assert.equal(await a.getByRole('link', { name: 'PrijsProfeet' }).getAttribute('href'), 'https://www.prijsprofeet.de');
+  await a.screenshot({ path: SHOTS + '4-angebote.png' });
+  await a.getByLabel('Angebote durchsuchen').fill('kaffee');
+  await a.waitForFunction(() => document.querySelectorAll('.offer').length === 1);
+  await a.getByRole('button', { name: /Röstkaffee.*Einkaufsliste/ }).click();
+  await a.getByText(/Auf „Einkaufsliste“ gesetzt/).waitFor();
+
+  // In der Einkaufsliste: „Butter“ (aus dem früheren Test) zeigt das Angebot an.
+  await a.goto(w.base + '/#/einkauf');
+  await a.locator('.deal', { hasText: 'Markenbutter' }).waitFor();
+  await a.locator('.deal', { hasText: 'Röstkaffee' }).waitFor();
+  assert.match(await a.locator('.deal', { hasText: 'Markenbutter' }).innerText(), /Aldi Süd.*1,79\s€.*BEISPIELDATEN/s);
+  await a.getByText('Angebote über').waitFor();
+  await a.screenshot({ path: SHOTS + '4-einkauf-angebot.png' });
+  assert.deepEqual(errors, []);
+});
+
+test('Sicherheits-Header sind gesetzt', async () => {
+  const r = await fetch(w.base + '/');
+  assert.match(r.headers.get('content-security-policy') || '', /default-src 'self'/);
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
 });

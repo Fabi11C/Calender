@@ -4,11 +4,15 @@ import { checkOrigin } from './auth.js';
 import { registerFamilyRoutes } from './families.js';
 import { registerListRoutes } from './lists.js';
 import { registerEventRoutes } from './events.js';
+import { registerOfferRoutes, enrichItemsWithOffers, scheduledRefresh } from './offers/index.js';
+import { setItemEnricher } from './lists.js';
 
 const router = new Router();
 registerFamilyRoutes(router);
 registerListRoutes(router);
 registerEventRoutes(router);
+registerOfferRoutes(router);
+setItemEnricher(enrichItemsWithOffers);
 
 async function handleApi(request, env, ctx) {
   const url = new URL(request.url);
@@ -30,5 +34,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) return handleApi(request, env, ctx);
     return env.ASSETS.fetch(request);
+  },
+  // Cron-Trigger: einmal täglich Angebote abrufen (siehe wrangler.jsonc).
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(scheduledRefresh(env));
   },
 };
