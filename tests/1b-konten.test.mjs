@@ -117,3 +117,58 @@ test('Wer die Familie verlässt, dessen Konto ist gelöscht', async () => {
   // Die E-Mail-Adresse ist wieder frei
   assert.equal((await new Client(w.base).post('/api/families', { familyName: 'Neu', name: 'Anna', color: '#000000', email: anna.creds.email, password: PASSWORD })).status, 201);
 });
+
+test('Wiederherstellungscode: bei Registrierung einmal angezeigt, setzt Passwort zurück, gilt nur einmal', async () => {
+  const c = new Client(w.base);
+  const cr = creds();
+  const r = await c.post('/api/families', { familyName: 'F', name: 'Anna', color: '#000000', ...cr });
+  const code = r.data.recoveryCode;
+  assert.match(code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  const me = (await c.get('/api/me')).data;
+  assert.equal(me.me.hasRecoveryCode, true);
+  assert.ok(!JSON.stringify(me).includes(code), 'Code wird nie wieder ausgeliefert');
+
+  // Eingabe tolerant: klein, mit Leerzeichen statt Bindestrichen
+  const phone = new Client(w.base);
+  const typed = code.toLowerCase().replace(/-/g, ' ');
+  const rec = await phone.post('/api/recover', { email: cr.email, code: typed, password: 'neu-per-code-1' });
+  assert.equal(rec.status, 200);
+  assert.equal((await phone.get('/api/me')).data.me.id, me.me.id, 'direkt angemeldet');
+  assert.equal((await c.get('/api/me')).status, 401, 'andere Geräte abgemeldet');
+  assert.notEqual(rec.data.recoveryCode, code, 'neuer Code für das nächste Mal');
+  assert.equal((await new Client(w.base).post('/api/login', { email: cr.email, password: 'neu-per-code-1' })).status, 200);
+  // Alter Code gilt nicht mehr, neuer schon
+  assert.equal((await new Client(w.base).post('/api/recover', { email: cr.email, code, password: 'egal-egal-1' })).status, 401);
+  assert.equal((await new Client(w.base).post('/api/recover', { email: cr.email, code: rec.data.recoveryCode, password: 'noch-neuer-1' })).status, 200);
+});
+
+test('Wiederherstellungscode: falscher Code zählt als Fehlversuch, Beitritt liefert auch einen Code', async () => {
+  const anna = await makeFamily(w.base);
+  const ben = new Client(w.base);
+  const j = await ben.post('/api/join', { token: anna.me.family.inviteToken, name: 'Ben', color: '#000000', ...creds() });
+  assert.match(j.data.recoveryCode, /^\w{4}-\w{4}-\w{4}$/);
+  const c = new Client(w.base);
+  const bad = await c.post('/api/recover', { email: anna.creds.email, code: 'AAAA-BBBB-CCCC', password: 'neues-pw-123' });
+  const unknown = await c.post('/api/recover', { email: 'niemand@example.org', code: 'AAAA-BBBB-CCCC', password: 'neues-pw-123' });
+  assert.equal(bad.status, 401);
+  assert.deepEqual(bad.data, unknown.data);
+  for (let i = 0; i < 4; i++) await c.post('/api/recover', { email: anna.creds.email, code: 'AAAA-BBBB-CCC' + i, password: 'neues-pw-123' });
+  const locked = await c.post('/api/login', { email: anna.creds.email, password: PASSWORD });
+  assert.equal(locked.status, 429, 'gemeinsame Sperre mit dem Anmelden');
+});
+
+test('Neuen Wiederherstellungscode erstellen: Passwort nötig, alter Code ungültig', async () => {
+  const c = new Client(w.base);
+  const cr = creds();
+  const first = (await c.post('/api/families', { familyName: 'F', name: 'A', color: '#000000', ...cr })).data.recoveryCode;
+  assert.equal((await c.post('/api/me/recovery-code', { currentPassword: 'falsch' })).status, 403);
+  const r = await c.post('/api/me/recovery-code', { currentPassword: cr.password });
+  assert.equal(r.status, 200);
+  assert.notEqual(r.data.recoveryCode, first);
+  assert.equal((await new Client(w.base).post('/api/recover', { email: cr.email, code: first, password: 'neues-pw-123' })).status, 401);
+  assert.equal((await new Client(w.base).post('/api/recover', { email: cr.email, code: r.data.recoveryCode, password: 'neues-pw-123' })).status, 200);
+});
+
+test('Anmeldeseite erfährt, ob Mail-Versand eingerichtet ist', async () => {
+  assert.deepEqual((await new Client(w.base).get('/api/config')).data, { mailReset: false });
+});

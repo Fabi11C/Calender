@@ -1,5 +1,5 @@
 // Begrüßung: anmelden, Familie anlegen, per Einladung beitreten, weiteres Gerät, Passwort zurücksetzen.
-import { api, h, colorPicker, showError, state, restart, fill, openDialog } from '../core.js';
+import { api, h, colorPicker, showError, state, restart, fill, openDialog, closeDialog, recoveryCodeBox } from '../core.js';
 
 function goHome() {
   restart('#/kalender');
@@ -20,29 +20,69 @@ function submitTo(form, path, extra = {}) {
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
     try {
-      await api('POST', path, { ...extra, ...Object.fromEntries(new FormData(form)) });
-      goHome();
+      const r = await api('POST', path, { ...extra, ...Object.fromEntries(new FormData(form)) });
+      if (r.recoveryCode) showRecoveryScreen(r.recoveryCode);
+      else goHome();
     } catch (err) { showError(err); } finally { btn.disabled = false; }
   });
   return form;
 }
 
-function forgotPassword() {
-  const loginMail = document.getElementById('em')?.value || '';
+// Zeigt den Wiederherstellungscode einmalig an; weiter geht es erst nach Bestätigung.
+function showRecoveryScreen(code, { title = 'Dein Wiederherstellungscode', intro } = {}) {
+  closeDialog();
+  document.getElementById('topbar').hidden = true;
+  document.getElementById('tabbar').hidden = true;
+  const ok = h('input', { type: 'checkbox', id: 'rc-ok' });
+  const next = h('button', { type: 'button', class: 'primary full', disabled: true, onclick: goHome }, 'Weiter zur App');
+  ok.addEventListener('change', () => { next.disabled = !ok.checked; });
+  fill(document.getElementById('view'), h('div', {},
+    h('div', { class: 'hero' }, h('div', { class: 'logo' }, '🔐'), h('h1', {}, title)),
+    h('div', { class: 'card stack' },
+      h('p', {}, intro || 'Falls du dein Passwort einmal vergisst, kannst du es mit diesem Code und deiner E-Mail-Adresse selbst zurücksetzen.'),
+      recoveryCodeBox(code),
+      h('p', { class: 'small muted' }, 'Speichere ihn jetzt, zum Beispiel als Screenshot, in deinem Passwort-Manager oder auf Papier. Er wird nur dieses eine Mal angezeigt und gilt nur einmal. Unter „Familie“ kannst du jederzeit einen neuen erstellen.'),
+      h('label', { class: 'inline-check', for: 'rc-ok' }, ok, 'Ich habe den Code sicher gespeichert'),
+      next)));
+}
+
+function mailResetDialog(email) {
   const result = h('div', {});
-  openDialog('Passwort vergessen', h('div', {},
+  openDialog('Link per E-Mail', h('div', {},
     h('p', { class: 'small muted' }, 'Gib die E-Mail-Adresse deines Kontos ein. Wir schicken dir einen Link, mit dem du ein neues Passwort festlegen kannst.'),
-    field('fm', 'E-Mail-Adresse', h('input', { id: 'fm', name: 'email', type: 'email', required: true, maxlength: 200, autocomplete: 'email', value: loginMail })),
+    field('fm', 'E-Mail-Adresse', h('input', { id: 'fm', name: 'email', type: 'email', required: true, maxlength: 200, autocomplete: 'email', value: email })),
     result), {
     submitLabel: 'Link schicken',
     onSubmit: async (fd) => {
       try {
         const r = await api('POST', '/api/password-forgot', { email: fd.get('email') });
-        fill(result, h('p', { class: 'banner' , role: 'status' }, '✉️ ', r.message));
+        fill(result, h('p', { class: 'banner', role: 'status' }, '✉️ ', r.message));
       } catch (e) {
         fill(result, h('p', { class: 'banner warn', role: 'status' }, e.message));
       }
       return false; // Dialog offen lassen, damit die Meldung lesbar ist
+    },
+  });
+}
+
+async function forgotPassword() {
+  const loginMail = document.getElementById('em')?.value || '';
+  let mailReset = false;
+  try { mailReset = (await api('GET', '/api/config')).mailReset; } catch {}
+  openDialog('Passwort vergessen', h('div', {},
+    h('p', { class: 'small muted' }, 'Mit dem Wiederherstellungscode, den du beim Anlegen deines Kontos bekommen hast, legst du ein neues Passwort fest.'),
+    field('fm', 'E-Mail-Adresse', h('input', { id: 'fm', name: 'email', type: 'email', required: true, maxlength: 200, autocomplete: 'email', value: loginMail })),
+    field('fc', 'Wiederherstellungscode', h('input', { id: 'fc', name: 'code', required: true, maxlength: 20, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX' })),
+    field('fp', 'Neues Passwort (mind. 8 Zeichen)', h('input', { id: 'fp', name: 'password', type: 'password', required: true, minlength: 8, maxlength: 200, autocomplete: 'new-password' })),
+    h('p', { class: 'small muted' }, 'Code nicht mehr da? Die Person, die eure Familie angelegt hat, kann dir unter „Familie“ über 🔑 einen Link zum Zurücksetzen schicken.'),
+    mailReset ? h('button', { type: 'button', class: 'ghost full', onclick: () => mailResetDialog(document.getElementById('fm').value) }, 'Stattdessen Link per E-Mail') : null), {
+    submitLabel: 'Passwort ändern',
+    onSubmit: async (fd) => {
+      const r = await api('POST', '/api/recover', Object.fromEntries(fd));
+      showRecoveryScreen(r.recoveryCode, {
+        title: 'Neues Passwort gespeichert',
+        intro: 'Du bist angemeldet. Der alte Wiederherstellungscode ist jetzt verbraucht. Hier ist dein neuer:',
+      });
     },
   });
 }

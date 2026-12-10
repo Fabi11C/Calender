@@ -77,11 +77,13 @@ Der Schlüssel liegt nur bei Cloudflare. Er steht nicht im Code und kommt nie zu
 
 **Anmelden auf einem anderen Gerät:** einfach die Adresse öffnen und mit E-Mail und Passwort anmelden.
 
-**Passwort vergessen:** Wenn der E-Mail-Versand eingerichtet ist (Schritt 7), tippst du auf der Anmeldeseite auf **Passwort vergessen?**. Sonst gilt: Die Person, die die Familie angelegt hat, tippt unter **Familie** beim betroffenen Mitglied auf 🔑 und schickt den Link weiter. Er gilt 60 Minuten. Wer die Familie angelegt hat und das eigene Passwort vergisst, braucht ein Gerät, auf dem er oder sie noch angemeldet ist: dort unter **Familie → E-Mail oder Passwort ändern** oder über **Auf weiterem Gerät anmelden**.
+**Wiederherstellungscode:** Beim Anlegen des Kontos zeigt die App einmal einen Code wie `K7QF-29XM-TR4P` an. Jede Person speichert ihn sich, als Screenshot, im Passwort-Manager oder auf Papier. Unter **Familie → Neuen Wiederherstellungscode erstellen** gibt es jederzeit einen neuen.
 
-## Schritt 7: E-Mails zum Passwort-Zurücksetzen
+**Passwort vergessen:** Auf der Anmeldeseite auf **Passwort vergessen?** tippen und E-Mail-Adresse, Wiederherstellungscode und ein neues Passwort eingeben. Danach ist man angemeldet und bekommt einen neuen Code. Ist der Code weg, tippt die Person, die die Familie angelegt hat, unter **Familie** beim betroffenen Mitglied auf 🔑 und schickt den Link weiter (60 Minuten gültig).
 
-Absender (`calender@fcerny.dev`) und App-Adresse sind in `wrangler.jsonc` schon eingetragen. Ein echtes Postfach für den Absender brauchst du nicht. Es fehlen noch zwei Dinge:
+## Schritt 7 (optional, normalerweise nicht nötig): Zusätzlich Link per E-Mail
+
+Normalerweise reicht der Wiederherstellungscode. Wer zusätzlich einen Link per E-Mail anbieten will, trägt in `wrangler.jsonc` bei `"MAIL_FROM"` einen Absender ein, zum Beispiel `"calender@fcerny.dev"`. Ein echtes Postfach braucht der Absender nicht. Außerdem nötig:
 
 1. **Versand für deine Domain freischalten** (einmalig):
 
@@ -103,7 +105,7 @@ Absender (`calender@fcerny.dev`) und App-Adresse sind in `wrangler.jsonc` schon 
 
 3. **Ausprobieren:** Auf der Anmeldeseite auf **Passwort vergessen?** tippen und die eigene Adresse eingeben.
 
-Ohne diese Schritte kommen keine Mails an. Bei „Passwort vergessen“ bleibt dann der 🔑-Link über die Person, die die Familie angelegt hat. Willst du den Mail-Versand ganz abschalten, setzt du in `wrangler.jsonc` `"MAIL_FROM": ""` und führst `npm run deploy` aus.
+Danach `npm run deploy`. Im Dialog „Passwort vergessen?“ erscheint dann zusätzlich **Stattdessen Link per E-Mail**. Zum Abschalten setzt du wieder `"MAIL_FROM": ""`.
 
 So schützt die App das Zurücksetzen:
 - Der Link gilt 30 Minuten und nur einmal.

@@ -2,7 +2,7 @@
 import { HttpError, json, readJson, text, color, newId, randomToken, sha256 } from './http.js';
 import { createDefaultList } from './lists.js';
 import { createSession, requireMember, currentMember, clearCookie } from './auth.js';
-import { hashPassword, verifyPassword, checkPassword, checkEmail } from './passwords.js';
+import { hashPassword, verifyPassword, checkPassword, checkEmail, newRecoveryCode, normalizeRecoveryCode, hashRecoveryCode, verifyRecoveryCode } from './passwords.js';
 import { mailEnabled, sendMail, resetMail } from './mail.js';
 
 const DEVICE_LINK_MINUTES = 15;
@@ -26,7 +26,7 @@ async function familyPayload(env, me) {
   ).bind(me.family_id).all();
   return {
     // Die eigene E-Mail-Adresse sieht nur man selbst; die Mitgliederliste enthält keine.
-    me: { id: me.id, name: me.name, color: me.color, isOwner: !!me.is_owner, email: me.email || null, hasPassword: !!me.password_hash },
+    me: { id: me.id, name: me.name, color: me.color, isOwner: !!me.is_owner, email: me.email || null, hasPassword: !!me.password_hash, hasRecoveryCode: !!me.recovery_hash },
     family: { id: family.id, name: family.name, inviteToken: family.invite_token, rev: family.rev },
     members: members.map((m) => ({ id: m.id, name: m.name, color: m.color, isOwner: !!m.is_owner })),
   };
@@ -40,8 +40,8 @@ async function dropCurrentSession(request, env) {
 
 function insertMember(env, id, familyId, a, isOwner) {
   return env.DB.prepare(
-    'INSERT INTO members (id, family_id, name, color, is_owner, created_at, email, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).bind(id, familyId, a.name, a.color, isOwner ? 1 : 0, Date.now(), a.email, a.passwordHash);
+    'INSERT INTO members (id, family_id, name, color, is_owner, created_at, email, password_hash, recovery_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).bind(id, familyId, a.name, a.color, isOwner ? 1 : 0, Date.now(), a.email, a.passwordHash, a.recoveryHash);
 }
 
 // Liest E-Mail, Passwort, Benutzername und Farbe für ein neues Konto.
@@ -51,7 +51,8 @@ async function readAccount(env, body) {
   const name = text(body.name, 'Benutzername', { max: 40 });
   const col = color(body.color);
   await ensureEmailFree(env, email);
-  return { email, name, color: col, passwordHash: await hashPassword(password) };
+  const recoveryCode = newRecoveryCode();
+  return { email, name, color: col, passwordHash: await hashPassword(password), recoveryCode, recoveryHash: await hashRecoveryCode(recoveryCode) };
 }
 
 async function ensureEmailFree(env, email, exceptId = '') {
@@ -67,14 +68,14 @@ async function ensureNameFree(env, familyId, name, exceptId = '') {
 }
 
 async function loadAccount(env, memberId) {
-  return env.DB.prepare('SELECT id, family_id, email, password_hash FROM members WHERE id = ?').bind(memberId).first();
+  return env.DB.prepare('SELECT id, family_id, email, password_hash, recovery_hash FROM members WHERE id = ?').bind(memberId).first();
 }
 
 export function registerFamilyRoutes(router) {
   router.on('GET', '/api/me', async (req, env) => {
     const me = await requireMember(req, env);
     const acc = await loadAccount(env, me.id);
-    return json(await familyPayload(env, { ...me, email: acc.email, password_hash: acc.password_hash }));
+    return json(await familyPayload(env, { ...me, email: acc.email, password_hash: acc.password_hash, recovery_hash: acc.recovery_hash }));
   });
 
   router.on('POST', '/api/families', async (req, env) => {
@@ -91,7 +92,8 @@ export function registerFamilyRoutes(router) {
       createDefaultList(env, familyId),
     ]);
     const cookie = await createSession(env, memberId);
-    return json({ ok: true }, 201, { 'set-cookie': cookie });
+    // Der Wiederherstellungscode wird nur dieses eine Mal angezeigt.
+    return json({ ok: true, recoveryCode: account.recoveryCode }, 201, { 'set-cookie': cookie });
   });
 
   // Öffentlich: zeigt nur den Familiennamen zur Einladung.
@@ -112,7 +114,7 @@ export function registerFamilyRoutes(router) {
     const memberId = newId();
     await env.DB.batch([insertMember(env, memberId, fam.id, account, false), bumpRev(env, fam.id)]);
     const cookie = await createSession(env, memberId);
-    return json({ ok: true }, 201, { 'set-cookie': cookie });
+    return json({ ok: true, recoveryCode: account.recoveryCode }, 201, { 'set-cookie': cookie });
   });
 
   // Neuen Einladungslink erzeugen; der alte wird damit ungültig.
@@ -181,6 +183,50 @@ export function registerFamilyRoutes(router) {
     return json({ ok: true }, 200, { 'set-cookie': clearCookie() });
   });
 
+  // Öffentliche Einstellungen für die Anmeldeseite.
+  router.on('GET', '/api/config', async (req, env) => json({ mailReset: mailEnabled(env) }));
+
+  // Passwort vergessen mit Wiederherstellungscode. Fehlversuche zählen wie beim Anmelden (Sperre nach 5).
+  // Der Code gilt nur einmal: Nach Benutzung gibt es einen neuen, der einmal angezeigt wird.
+  router.on('POST', '/api/recover', async (req, env) => {
+    const body = await readJson(req);
+    const wrong = new HttpError(401, 'E-Mail-Adresse oder Wiederherstellungscode ist falsch');
+    let email;
+    try { email = checkEmail(body.email); } catch { throw wrong; }
+    const code = normalizeRecoveryCode(body.code);
+    const password = checkPassword(body.password, 'Neues Passwort');
+    const m = await env.DB.prepare('SELECT id, recovery_hash, failed_logins, locked_until FROM members WHERE email = ?').bind(email).first();
+    if (m?.locked_until && m.locked_until > Date.now()) {
+      throw new HttpError(429, `Zu viele Fehlversuche. Bitte in ${Math.ceil((m.locked_until - Date.now()) / 60000)} Minuten erneut versuchen.`);
+    }
+    if (!m || !code || !(await verifyRecoveryCode(code, m.recovery_hash))) {
+      if (m) await registerFailure(env, m);
+      throw wrong;
+    }
+    const nextCode = newRecoveryCode();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE members SET password_hash = ?, recovery_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?')
+        .bind(await hashPassword(password), await hashRecoveryCode(nextCode), m.id),
+      env.DB.prepare('DELETE FROM sessions WHERE member_id = ?').bind(m.id),
+    ]);
+    await dropCurrentSession(req, env);
+    const cookie = await createSession(env, m.id);
+    return json({ ok: true, recoveryCode: nextCode }, 200, { 'set-cookie': cookie });
+  });
+
+  // Neuen Wiederherstellungscode erstellen (der alte wird ungültig). Passwort zur Bestätigung nötig.
+  router.on('POST', '/api/me/recovery-code', async (req, env) => {
+    const me = await requireMember(req, env);
+    const acc = await loadAccount(env, me.id);
+    const body = await readJson(req);
+    if (acc.password_hash && !(await verifyPassword(String(body.currentPassword || ''), acc.password_hash))) {
+      throw new HttpError(403, 'Das Passwort stimmt nicht');
+    }
+    const code = newRecoveryCode();
+    await env.DB.prepare('UPDATE members SET recovery_hash = ? WHERE id = ?').bind(await hashRecoveryCode(code), me.id).run();
+    return json({ recoveryCode: code });
+  });
+
   // Anmelden mit E-Mail und Passwort. Nach 5 Fehlversuchen 15 Minuten gesperrt.
   router.on('POST', '/api/login', async (req, env) => {
     const body = await readJson(req);
@@ -193,11 +239,7 @@ export function registerFamilyRoutes(router) {
       throw new HttpError(429, `Zu viele Fehlversuche. Bitte in ${Math.ceil((m.locked_until - Date.now()) / 60000)} Minuten erneut versuchen.`);
     }
     if (!m || !(await verifyPassword(body.password, m.password_hash))) {
-      if (m) {
-        const failed = m.failed_logins + 1;
-        await env.DB.prepare('UPDATE members SET failed_logins = ?, locked_until = ? WHERE id = ?')
-          .bind(failed >= MAX_FAILED ? 0 : failed, failed >= MAX_FAILED ? Date.now() + LOCK_MINUTES * 60000 : null, m.id).run();
-      }
+      if (m) await registerFailure(env, m);
       throw wrong;
     }
     await dropCurrentSession(req, env);
@@ -321,6 +363,13 @@ export function registerFamilyRoutes(router) {
     const row = await env.DB.prepare('SELECT rev FROM families WHERE id = ?').bind(me.family_id).first();
     return json({ rev: row.rev });
   });
+}
+
+// Fehlversuch zählen; beim fünften 15 Minuten sperren.
+async function registerFailure(env, m) {
+  const failed = m.failed_logins + 1;
+  await env.DB.prepare('UPDATE members SET failed_logins = ?, locked_until = ? WHERE id = ?')
+    .bind(failed >= MAX_FAILED ? 0 : failed, failed >= MAX_FAILED ? Date.now() + LOCK_MINUTES * 60000 : null, m.id).run();
 }
 
 async function removeMember(env, familyId, memberId) {

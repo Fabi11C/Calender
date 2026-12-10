@@ -1,5 +1,5 @@
 // Familie: Mitglieder, Einladungslink, eigenes Konto, weiteres Gerät, Datenschutz.
-import { api, h, state, avatar, colorPicker, openDialog, confirmDialog, toast, showError, setTitle, watchChanges, loadMe, restart } from '../core.js';
+import { api, h, state, avatar, colorPicker, openDialog, confirmDialog, toast, showError, setTitle, watchChanges, loadMe, restart, recoveryCodeBox } from '../core.js';
 
 async function share(url, title) {
   if (navigator.share) {
@@ -55,6 +55,22 @@ export async function familyView(root) {
         await api('PUT', '/api/me/credentials', Object.fromEntries(fd));
         await refresh();
         toast('Gespeichert');
+      },
+    });
+
+    const newRecoveryCode = () => openDialog('Neuer Wiederherstellungscode', h('div', {},
+      h('p', { class: 'small muted' }, 'Mit dem Code setzt du ein vergessenes Passwort selbst zurück. Ein neuer Code macht den alten ungültig.'),
+      h('div', { class: 'field' }, h('label', { for: 'rp' }, 'Dein Passwort zur Bestätigung'),
+        h('input', { id: 'rp', name: 'currentPassword', type: 'password', required: true, maxlength: 200, autocomplete: 'current-password' }))), {
+      submitLabel: 'Code erstellen',
+      onSubmit: async (fd) => {
+        const { recoveryCode } = await api('POST', '/api/me/recovery-code', Object.fromEntries(fd));
+        await loadMe();
+        render();
+        openDialog('Dein neuer Wiederherstellungscode', h('div', { class: 'stack' },
+          recoveryCodeBox(recoveryCode),
+          h('p', { class: 'small muted' }, 'Speichere ihn jetzt (Screenshot, Passwort-Manager oder Papier). Er wird nur dieses eine Mal angezeigt.')));
+        return false; // der Dialog zeigt jetzt den Code
       },
     });
 
@@ -123,6 +139,8 @@ export async function familyView(root) {
         h('div', { class: 'row' }, avatar(me), h('div', { class: 'grow' }, h('div', {}, me.name), h('div', { class: 'small muted' }, me.email || 'noch keine E-Mail hinterlegt')),
           h('button', { onclick: editMe }, 'Bearbeiten')),
         h('button', { class: 'full' + (me.hasPassword ? '' : ' primary'), onclick: editCredentials }, me.hasPassword ? 'E-Mail oder Passwort ändern' : 'E-Mail und Passwort festlegen'),
+        me.hasRecoveryCode ? null : h('p', { class: 'banner warn' }, 'Du hast noch keinen Wiederherstellungscode. Ohne ihn kannst du ein vergessenes Passwort nicht selbst zurücksetzen.'),
+        h('button', { class: 'full' + (me.hasRecoveryCode ? '' : ' primary'), onclick: newRecoveryCode }, 'Neuen Wiederherstellungscode erstellen'),
         h('button', { class: 'full', onclick: deviceLink }, 'Auf weiterem Gerät anmelden'),
         h('button', { class: 'full', onclick: logout }, 'Auf diesem Gerät abmelden')),
       h('section', { class: 'card stack' },

@@ -94,7 +94,7 @@ export function openDialog(title, content, { submitLabel = 'Speichern', onSubmit
     }
   });
   dlg.replaceChildren(form);
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
   const first = form.querySelector('input:not([type=checkbox]):not([type=hidden]), textarea');
   if (first && !('ontouchstart' in window)) first.focus();
   return dlg;
@@ -223,4 +223,14 @@ export function restart(hash = '#/kalender') {
   state.members = [];
   if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
   else location.hash = hash;
+}
+
+// Anzeige eines Wiederherstellungscodes mit Kopieren-Knopf.
+export function recoveryCodeBox(code) {
+  const copy = h('button', { type: 'button', class: 'full', onclick: async () => {
+    try { await navigator.clipboard.writeText(code); toast('Code kopiert'); } catch { toast('Bitte den Code abschreiben'); }
+  } }, 'Code kopieren');
+  return h('div', { class: 'stack' },
+    h('div', { class: 'recovery-code', 'aria-label': 'Wiederherstellungscode' }, code),
+    copy);
 }

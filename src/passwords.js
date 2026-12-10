@@ -43,3 +43,45 @@ export function checkEmail(e) {
   if (v.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) throw new HttpError(400, 'Ungültige E-Mail-Adresse');
   return v;
 }
+
+// Wiederherstellungscode im Format XXXX-XXXX-XXXX, ohne leicht verwechselbare Zeichen (0/O, 1/I/L).
+// 12 Zeichen aus 31 möglichen ≈ 59 Bit Zufall.
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function newRecoveryCode() {
+  const out = [];
+  while (out.length < 12) {
+    for (const b of crypto.getRandomValues(new Uint8Array(16))) {
+      if (b < 248 && out.length < 12) out.push(CODE_ALPHABET[b % 31]); // 248 = 8·31, keine Verzerrung
+    }
+  }
+  return `${out.slice(0, 4).join('')}-${out.slice(4, 8).join('')}-${out.slice(8).join('')}`;
+}
+
+// Eingaben wie „k7qf 29xm tr4p“ oder „K7QF29XMTR4P“ in die Standardform bringen.
+export function normalizeRecoveryCode(input) {
+  const c = String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (c.length !== 12) return null;
+  return `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`;
+}
+
+// Der Code ist selbst ein langer Zufallswert; ein schneller SHA-256-Hash mit Salz genügt
+// (spart die ~8 ms des langsamen Passwort-Hashings und bleibt in der CPU-Grenze des Gratis-Tarifs).
+export async function hashRecoveryCode(code) {
+  const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+  return `sha256$${salt}$${await sha256b64(`${salt}:${code}`)}`;
+}
+
+export async function verifyRecoveryCode(code, stored) {
+  if (!code || !stored) return false;
+  const [algo, salt, hash] = stored.split('$');
+  if (algo !== 'sha256') return false;
+  const actual = await sha256b64(`${salt}:${code}`);
+  let diff = actual.length ^ hash.length;
+  for (let i = 0; i < Math.min(actual.length, hash.length); i++) diff |= actual.charCodeAt(i) ^ hash.charCodeAt(i);
+  return diff === 0;
+}
+
+async function sha256b64(s) {
+  return b64(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s))));
+}

@@ -38,13 +38,14 @@ tests/              Automatische Tests
 Die App speichert nur, was sie wirklich braucht:
 
 - Benutzername und Farbe jedes Mitglieds. Beides sieht die ganze Familie.
-- Die E-Mail-Adresse jedes Kontos. Sie dient nur zur Anmeldung und für Mails zum Zurücksetzen des Passworts, die man selbst anfordert. Für andere Mitglieder ist sie unsichtbar.
+- Die E-Mail-Adresse jedes Kontos. Sie dient nur zur Anmeldung. Ist der optionale Mail-Versand eingeschaltet, kommen darüber nur Mails zum Zurücksetzen des Passworts, die man selbst anfordert. Für andere Mitglieder ist sie unsichtbar.
+- Der Wiederherstellungscode nur als Hash.
 - Das Passwort nur als PBKDF2-SHA256-Hash mit zufälligem Salz. Es sind 50.000 Durchgänge, gemessen etwa 8 ms, damit die Anmeldung in die CPU-Grenze des kostenlosen Tarifs passt. Die Zahl steht im Hash und kann später erhöht werden.
 - Keine IP-Adressen, kein Geburtsdatum.
 - Termine und Einkaufslisten der Familie.
 - Für jede Anmeldung ein zufälliges Token im Cookie (HttpOnly, Secure, SameSite=Lax). In der Datenbank liegt nur sein SHA-256-Hash.
 
-Nach 5 falschen Passwörtern ist ein Konto 15 Minuten gesperrt. Wer sein Passwort vergessen hat, bekommt einen Einmal-Link per E-Mail. Er gilt 30 Minuten, der Versand läuft über Cloudflare Email Service. Pro Konto geht höchstens alle 5 Minuten eine Mail raus, und die Antwort verrät nicht, ob es zu einer Adresse ein Konto gibt. Ohne eingerichteten Mail-Versand erzeugt die Person, die die Familie angelegt hat, den Link (60 Minuten gültig). Nach einer Passwortänderung werden alle anderen Geräte abgemeldet.
+Nach 5 Fehlversuchen ist ein Konto 15 Minuten gesperrt. **Passwort vergessen:** Jede Person bekommt beim Anlegen des Kontos einmalig einen Wiederherstellungscode (Format `XXXX-XXXX-XXXX`, etwa 59 Bit Zufall, gespeichert nur als gesalzener SHA-256-Hash). Mit E-Mail und Code setzt man das Passwort selbst zurück. Danach ist der Code verbraucht, und man bekommt einen neuen. Ohne Code kann die Person, die die Familie angelegt hat, einen Einmal-Link erzeugen (60 Minuten gültig). Optional lässt sich zusätzlich ein Link per E-Mail einschalten (Cloudflare Email Service, siehe ANLEITUNG.md). Nach jedem Zurücksetzen werden alle Geräte abgemeldet.
 
 Jede Datenbankabfrage ist an die Familie der angemeldeten Person gebunden. Die Tests prüfen ausdrücklich, dass eine Familie keine Listen, Artikel, Termine oder Mitglieder einer anderen Familie lesen, ändern oder löschen kann. Wer die Familie verlässt, dessen Konto wird gelöscht, samt E-Mail-Adresse. Die Person, die die Familie angelegt hat, kann alle Daten auf einmal löschen.
 

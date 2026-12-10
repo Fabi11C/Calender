@@ -38,6 +38,14 @@ test('Konto anlegen, Familie gründen, Mitglied per Link einladen', async () => 
   await a.getByLabel(/^Benutzername/).fill('Fabian');
   await a.screenshot({ path: SHOTS + '1-registrieren.png' });
   await a.getByRole('button', { name: 'Familie anlegen' }).click();
+  // Wiederherstellungscode wird einmal angezeigt; weiter erst nach Bestätigung.
+  await a.getByRole('heading', { name: 'Dein Wiederherstellungscode' }).waitFor();
+  const code = await a.locator('.recovery-code').innerText();
+  assert.match(code, /^\w{4}-\w{4}-\w{4}$/);
+  assert.equal(await a.getByRole('button', { name: 'Weiter zur App' }).isDisabled(), true);
+  await a.screenshot({ path: SHOTS + '1-code.png' });
+  await a.getByText('Ich habe den Code sicher gespeichert').click();
+  await a.getByRole('button', { name: 'Weiter zur App' }).click();
   await a.waitForURL(/#\/kalender/);
   await a.getByRole('link', { name: /Familie/ }).click();
   await a.getByRole('heading', { name: 'Mitglieder' }).waitFor();
@@ -52,6 +60,8 @@ test('Konto anlegen, Familie gründen, Mitglied per Link einladen', async () => 
   await b.getByRole('button', { name: 'Farbe #d81b60' }).click();
   await b.screenshot({ path: SHOTS + '1-einladung.png' });
   await b.getByRole('button', { name: 'Konto anlegen und beitreten' }).click();
+  await b.getByText('Ich habe den Code sicher gespeichert').click();
+  await b.getByRole('button', { name: 'Weiter zur App' }).click();
   await b.waitForURL(/#\/kalender/);
 
   // Handy A sieht Lena ohne Neuladen (Live-Aktualisierung), aber nicht ihre E-Mail.
@@ -93,6 +103,46 @@ test('Passwort vergessen: Link von der Ersteller:in', async () => {
   assert.deepEqual(errors, []);
 });
 
+test('Passwort vergessen mit Wiederherstellungscode', async () => {
+  const c = await browser.newContext({ ...devices['Pixel 7'], locale: 'de-DE' });
+  const p = await c.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  // Eigenes Konto anlegen und Code merken
+  const me = await a.evaluate(() => fetch('/api/me').then((r) => r.json()));
+  await p.goto(`${w.base}/#/einladung/${me.family.inviteToken}`);
+  await p.getByLabel('E-Mail-Adresse').fill('oma@example.org');
+  await p.getByLabel(/^Passwort/).fill('omas-passwort');
+  await p.getByLabel(/^Benutzername/).fill('Oma');
+  await p.getByRole('button', { name: 'Konto anlegen und beitreten' }).click();
+  const code = await p.locator('.recovery-code').innerText();
+  await p.getByText('Ich habe den Code sicher gespeichert').click();
+  await p.getByRole('button', { name: 'Weiter zur App' }).click();
+  await p.waitForURL(/#\/kalender/);
+  await p.evaluate(() => fetch('/api/logout', { method: 'POST' }));
+  await p.goto(w.base + '/#/');
+  await p.reload();
+  // Passwort vergessen → Code eingeben (klein geschrieben, mit Leerzeichen)
+  await p.locator('form').getByLabel('E-Mail-Adresse').fill('oma@example.org');
+  await p.getByRole('button', { name: 'Passwort vergessen?' }).click();
+  await p.getByLabel('Wiederherstellungscode').fill(code.toLowerCase().replace(/-/g, ' '));
+  await p.getByLabel(/^Neues Passwort/).fill('omas-neues-pw');
+  await p.screenshot({ path: SHOTS + '1-code-vergessen.png' });
+  await p.getByRole('button', { name: 'Passwort ändern' }).click();
+  await p.getByRole('heading', { name: 'Neues Passwort gespeichert' }).waitFor();
+  assert.notEqual(await p.locator('.recovery-code').innerText(), code);
+  await p.getByText('Ich habe den Code sicher gespeichert').click();
+  await p.getByRole('button', { name: 'Weiter zur App' }).click();
+  await p.waitForURL(/#\/kalender/);
+  // Neuen Code in „Familie“ erstellen
+  await p.getByRole('link', { name: /Familie/ }).click();
+  await p.getByRole('button', { name: 'Neuen Wiederherstellungscode erstellen' }).click();
+  await p.getByLabel('Dein Passwort zur Bestätigung').fill('omas-neues-pw');
+  await p.getByRole('button', { name: 'Code erstellen', exact: true }).click();
+  await p.locator('dialog .recovery-code').waitFor();
+  await c.close();
+  assert.deepEqual(errors, []);
+});
+
 test('Passwort vergessen per E-Mail', async () => {
   const c = await browser.newContext({ ...devices['Pixel 7'], locale: 'de-DE' });
   const p = await c.newPage();
@@ -100,6 +150,7 @@ test('Passwort vergessen per E-Mail', async () => {
   await p.goto(w.base + '/');
   await p.getByLabel('E-Mail-Adresse').fill('lena@example.org');
   await p.getByRole('button', { name: 'Passwort vergessen?' }).click();
+  await p.getByRole('button', { name: 'Stattdessen Link per E-Mail' }).click();
   assert.equal(await p.locator('dialog input[name=email]').inputValue(), 'lena@example.org');
   await p.getByRole('button', { name: 'Link schicken' }).click();
   await p.getByText(/Falls es ein Konto mit dieser E-Mail-Adresse gibt/).waitFor();

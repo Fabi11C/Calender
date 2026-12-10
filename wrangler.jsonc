@@ -32,9 +32,9 @@
     "OFFERS_SOURCE": "prijsprofeet",
     "OFFERS_API_BASE": "https://www.prijsprofeet.de/api/v1",
     // Absender für E-Mails zum Passwort-Zurücksetzen, z. B. "kalender@deine-domain.de".
-    // Leer = kein E-Mail-Versand (dann Link über die Ersteller:in der Familie).
-    // Voraussetzung: npx wrangler email sending enable fcerny.dev
-    "MAIL_FROM": "calender@fcerny.dev",
+    // Leer = kein E-Mail-Versand (Standard: Passwort-Zurücksetzen mit Wiederherstellungscode).
+    // Zum Einschalten z. B. "calender@fcerny.dev" eintragen, vorher: npx wrangler email sending enable fcerny.dev
+    "MAIL_FROM": "",
     // Adresse der App für Links in E-Mails
     "APP_URL": "https://calender.fcerny.dev"
     // Optional als Secret (nicht hier eintragen!): PRIJSPROFEET_API_KEY
