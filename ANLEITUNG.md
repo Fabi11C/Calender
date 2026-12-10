@@ -6,7 +6,7 @@ Das dauert beim ersten Mal etwa 20 Minuten. Alles läuft im kostenlosen Tarif vo
 
 - Einen Computer mit Windows, macOS oder Linux.
 - **Node.js** (Version 20 oder neuer): <https://nodejs.org>, dort die „LTS“-Version installieren.
-- Ein **kostenloses Cloudflare-Konto**: <https://dash.cloudflare.com/sign-up>.
+- Dein **Cloudflare-Konto** mit der Domain `fcerny.dev`.
 
 ## Schritt 1: Code holen
 
@@ -48,7 +48,7 @@ npm run deploy
 
 Dieser Befehl legt zuerst die Tabellen in der Datenbank an und lädt dann die App hoch. Bei der Frage, ob die Änderungen an der Datenbank ausgeführt werden sollen, antwortest du mit **y**.
 
-Am Ende steht eine Adresse wie `https://familienkalender.DEIN-NAME.workers.dev`. Das ist deine App.
+Die App läuft danach unter **https://calender.fcerny.dev**. Cloudflare legt den DNS-Eintrag und das HTTPS-Zertifikat dafür selbst an. Beim ersten Mal kann es ein paar Minuten dauern, bis die Adresse erreichbar ist. Eingetragen ist die Adresse in `wrangler.jsonc` unter `routes`. Willst du eine andere, änderst du sie dort und ebenso bei `APP_URL`.
 
 ## Schritt 5 (empfohlen): Kostenloser Schlüssel für die Angebote
 
@@ -79,23 +79,19 @@ Der Schlüssel liegt nur bei Cloudflare. Er steht nicht im Code und kommt nie zu
 
 **Passwort vergessen:** Wenn der E-Mail-Versand eingerichtet ist (Schritt 7), tippst du auf der Anmeldeseite auf **Passwort vergessen?**. Sonst gilt: Die Person, die die Familie angelegt hat, tippt unter **Familie** beim betroffenen Mitglied auf 🔑 und schickt den Link weiter. Er gilt 60 Minuten. Wer die Familie angelegt hat und das eigene Passwort vergisst, braucht ein Gerät, auf dem er oder sie noch angemeldet ist: dort unter **Familie → E-Mail oder Passwort ändern** oder über **Auf weiterem Gerät anmelden**.
 
-## Schritt 7 (optional): E-Mails zum Passwort-Zurücksetzen
+## Schritt 7: E-Mails zum Passwort-Zurücksetzen
 
-Ohne diesen Schritt funktioniert alles. Bei „Passwort vergessen?“ steht dann der Hinweis, dass die Person, die die Familie angelegt hat, über 🔑 einen Link zum Zurücksetzen schicken kann. Mit diesem Schritt kommt der Link per E-Mail.
+Absender (`calender@fcerny.dev`) und App-Adresse sind in `wrangler.jsonc` schon eingetragen. Ein echtes Postfach für den Absender brauchst du nicht. Es fehlen noch zwei Dinge:
 
-**Voraussetzung: eine eigene Domain bei Cloudflare**, zum Beispiel `familie-cerny.de`. Von `workers.dev` aus kann Cloudflare keine Mails verschicken. Eine Domain kannst du im Cloudflare-Dashboard unter **Domain Registration** kaufen (etwa 10 € im Jahr). Eine vorhandene Domain kannst du zu Cloudflare umziehen: **Add a domain** wählen und dem Assistenten folgen.
-
-1. **Domain für den Versand freischalten:**
+1. **Versand für deine Domain freischalten** (einmalig):
 
    ```bash
-   npx wrangler email sending enable deine-domain.de
+   npx wrangler email sending enable fcerny.dev
    ```
 
    Alternativ im Dashboard: **Compute & AI → Email Service → Email Sending → Onboard Domain**. Cloudflare trägt die nötigen DNS-Einträge (SPF, DKIM) selbst ein. Das dauert 5 bis 15 Minuten.
 
-2. **Absender eintragen:** In `wrangler.jsonc` bei `"MAIL_FROM"` eine Adresse deiner Domain eintragen, etwa `"kalender@deine-domain.de"`. Ein echtes Postfach brauchst du dafür nicht. Wenn die App unter deiner Domain läuft (siehe „Eigene Adresse“ unten), trägst du diese Adresse bei `"APP_URL"` ein, damit der Link in der Mail darauf zeigt.
-
-3. **Empfänger freigeben:** Im **kostenlosen Tarif** verschickt Cloudflare nur an Adressen, die im Konto bestätigt sind. Für jedes Familienmitglied einmal ausführen:
+2. **Empfänger freigeben:** Im **kostenlosen Tarif** verschickt Cloudflare nur an Adressen, die im Konto bestätigt sind. Für jedes Familienmitglied einmal ausführen:
 
    ```bash
    npx wrangler email routing addresses create name@beispiel.de
@@ -103,15 +99,11 @@ Ohne diesen Schritt funktioniert alles. Bei „Passwort vergessen?“ steht dann
 
    Die Person bekommt eine Mail von Cloudflare und klickt auf den Bestätigungslink. Bis zu 200 Adressen sind möglich.
 
-   Alternativ kannst du für 5 $ im Monat den Tarif **Workers Paid** buchen. Dann gehen Mails an jede Adresse (3.000 Mails im Monat inklusive), und Schritt 3 entfällt.
+   Alternativ kannst du für 5 $ im Monat den Tarif **Workers Paid** buchen. Dann gehen Mails an jede Adresse (3.000 Mails im Monat inklusive), und dieser Schritt entfällt.
 
-4. **Hochladen:**
+3. **Ausprobieren:** Auf der Anmeldeseite auf **Passwort vergessen?** tippen und die eigene Adresse eingeben.
 
-   ```bash
-   npm run deploy
-   ```
-
-5. **Ausprobieren:** Auf der Anmeldeseite auf **Passwort vergessen?** tippen und die eigene Adresse eingeben.
+Ohne diese Schritte kommen keine Mails an. Bei „Passwort vergessen“ bleibt dann der 🔑-Link über die Person, die die Familie angelegt hat. Willst du den Mail-Versand ganz abschalten, setzt du in `wrangler.jsonc` `"MAIL_FROM": ""` und führst `npm run deploy` aus.
 
 So schützt die App das Zurücksetzen:
 - Der Link gilt 30 Minuten und nur einmal.
@@ -140,10 +132,6 @@ Nichts, solange ihr im kostenlosen Tarif bleibt. Die Grenzen sind großzügig:
 | 5 GB Datenbank | wenige MB |
 
 Die Abfrage alle 3 Sekunden läuft nur, solange die App im Vordergrund geöffnet ist. Wird die Grenze doch einmal erreicht, antwortet die App bis Mitternacht (UTC) mit Fehlern. Es entstehen keine Kosten, weil der kostenlose Tarif keine Zahlungsdaten hat.
-
-## Eigene Adresse (optional)
-
-Hast du eine eigene Domain bei Cloudflare, kannst du sie im Cloudflare-Dashboard unter **Workers & Pages → familienkalender → Settings → Domains & Routes** hinzufügen.
 
 ## Probleme?
 

@@ -13,13 +13,14 @@ export async function startWorker({ vars = {} } = {}) {
   execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'familienkalender', '--local', '--persist-to', dir],
     { cwd: ROOT, env, stdio: 'pipe' });
   const port = 18000 + Math.floor(Math.random() * 2000);
+  const base = `http://127.0.0.1:${port}`;
   const args = ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', dir, '--show-interactive-dev-session=false'];
-  for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);
+  // Tests nutzen nie die echte Domain: Absender und App-Adresse leer, außer der Test setzt sie.
+  for (const [k, v] of Object.entries({ MAIL_FROM: '', APP_URL: base, ...vars })) args.push('--var', `${k}:${v}`);
   const proc = spawn('npx', args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = '';
   proc.stdout.on('data', (d) => (log += d));
   proc.stderr.on('data', (d) => (log += d));
-  const base = `http://127.0.0.1:${port}`;
   const started = Date.now();
   while (true) {
     try {

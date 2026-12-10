@@ -3,6 +3,11 @@
   "name": "familienkalender",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
+  // Die App läuft unter eigener Subdomain. Cloudflare legt DNS-Eintrag und Zertifikat beim Deploy selbst an.
+  "routes": [{ "pattern": "calender.fcerny.dev", "custom_domain": true }],
+  // Keine zweite Adresse unter workers.dev (Cookies und Links in E-Mails passen dann immer).
+  "workers_dev": false,
+  "preview_urls": false,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -28,9 +33,10 @@
     "OFFERS_API_BASE": "https://www.prijsprofeet.de/api/v1",
     // Absender für E-Mails zum Passwort-Zurücksetzen, z. B. "kalender@deine-domain.de".
     // Leer = kein E-Mail-Versand (dann Link über die Ersteller:in der Familie).
-    "MAIL_FROM": "",
-    // Optional: Adresse der App für Links in E-Mails, z. B. "https://kalender.deine-domain.de"
-    "APP_URL": ""
+    // Voraussetzung: npx wrangler email sending enable fcerny.dev
+    "MAIL_FROM": "calender@fcerny.dev",
+    // Adresse der App für Links in E-Mails
+    "APP_URL": "https://calender.fcerny.dev"
     // Optional als Secret (nicht hier eintragen!): PRIJSPROFEET_API_KEY
   },
   "observability": { "enabled": true }
